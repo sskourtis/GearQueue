@@ -24,7 +24,7 @@ public interface IProducer
     /// <param name="functionName">Gearman function name</param>
     /// <param name="data">Job data</param>
     /// <param name="cancellationToken">Optional cancellation token</param>
-    /// <returns></returns>
+    /// <returns>true if the job was successfully submitted to the gearman job server</returns>
     Task<bool> Produce(string functionName, byte[] data, CancellationToken cancellationToken = default);
 
 
@@ -35,7 +35,7 @@ public interface IProducer
     /// <param name="data">Job data</param>
     /// <param name="options">Extra submission options</param>
     /// <param name="cancellationToken">Optional cancellation token</param>
-    /// <returns></returns>
+    /// <returns>true if the job was successfully submitted to the gearman job server</returns>
     Task<bool> Produce(string functionName, byte[] data, JobOptions options, CancellationToken cancellationToken = default);
     
     /// <summary>
@@ -44,7 +44,7 @@ public interface IProducer
     /// <param name="functionName">Gearman function name</param>
     /// <param name="job">Job</param>
     /// <param name="cancellationToken">Optional cancellation token</param>
-    /// <returns></returns>
+    /// <returns>true if the job was successfully submitted to the gearman job server</returns>
     Task<bool> Produce<T>(string functionName, T job, CancellationToken cancellationToken = default);
     
     /// <summary>
@@ -54,7 +54,7 @@ public interface IProducer
     /// <param name="job">Job</param>
     /// <param name="options">Extra submission options</param>
     /// <param name="cancellationToken">Optional cancellation token</param>
-    /// <returns></returns>
+    /// <returns>true if the job was successfully submitted to the gearman job server</returns>
     Task<bool> Produce<T>(string functionName, T job, JobOptions options, CancellationToken cancellationToken = default);
 }
 

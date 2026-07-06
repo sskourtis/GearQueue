@@ -8,12 +8,24 @@
         <PackageId>GearQueue.DependencyInjection</PackageId>
     </PropertyGroup>
 
+    <!-- Match the Microsoft.Extensions.* generation to the target runtime,
+         so a net10.0 consumer resolves 10.x rather than the 8.x floor. -->
+    <PropertyGroup Condition="'$(TargetFramework)' == 'net8.0'">
+        <MicrosoftExtensionsVersion>8.*</MicrosoftExtensionsVersion>
+    </PropertyGroup>
+    <PropertyGroup Condition="'$(TargetFramework)' == 'net9.0'">
+        <MicrosoftExtensionsVersion>9.*</MicrosoftExtensionsVersion>
+    </PropertyGroup>
+    <PropertyGroup Condition="'$(TargetFramework)' == 'net10.0'">
+        <MicrosoftExtensionsVersion>10.*</MicrosoftExtensionsVersion>
+    </PropertyGroup>
+
     <ItemGroup>
-      <PackageReference Include="Microsoft.Extensions.Configuration" Version="8.*" />
-      <PackageReference Include="Microsoft.Extensions.DependencyInjection" Version="8.*" />
-      <PackageReference Include="Microsoft.Extensions.Hosting" Version="8.*" />
-      <PackageReference Include="Microsoft.Extensions.Options" Version="8.*" />
-      <PackageReference Include="Microsoft.Extensions.Options.ConfigurationExtensions" Version="8.*" />
+      <PackageReference Include="Microsoft.Extensions.Configuration" Version="$(MicrosoftExtensionsVersion)" />
+      <PackageReference Include="Microsoft.Extensions.DependencyInjection" Version="$(MicrosoftExtensionsVersion)" />
+      <PackageReference Include="Microsoft.Extensions.Hosting" Version="$(MicrosoftExtensionsVersion)" />
+      <PackageReference Include="Microsoft.Extensions.Options" Version="$(MicrosoftExtensionsVersion)" />
+      <PackageReference Include="Microsoft.Extensions.Options.ConfigurationExtensions" Version="$(MicrosoftExtensionsVersion)" />
     </ItemGroup>
 
     <ItemGroup>

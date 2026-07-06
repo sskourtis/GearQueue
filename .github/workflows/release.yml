@@ -1,0 +1,88 @@
+name: Release
+
+# Publishes all GearQueue packages to NuGet in lockstep whenever a
+# version tag (e.g. v1.2.3 or v1.2.3-rc1) is pushed. The version is
+# derived from the tag, so the tag is the single source of truth.
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write # needed to create the GitHub Release
+  id-token: write # needed for NuGet Trusted Publishing (OIDC)
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: |
+            8.0.x
+            9.0.x
+            10.0.x
+
+      - name: Derive version from tag
+        id: version
+        run: echo "version=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
+
+      - name: Restore
+        run: dotnet restore GearQueue.sln
+
+      - name: Build
+        run: >
+          dotnet build GearQueue.sln -c Release --no-restore
+          -p:Version=${{ steps.version.outputs.version }}
+
+      - name: Test
+        run: dotnet test GearQueue.sln -c Release --no-build
+
+      - name: Pack
+        run: |
+          for proj in \
+            src/GearQueue/GearQueue.csproj \
+            src/GearQueue.DependencyInjection/GearQueue.DependencyInjection.csproj \
+            src/GearQueue.PrometheusNet/GearQueue.PrometheusNet.csproj \
+            src/GearQueue.Newtonsoft.Json/GearQueue.Newtonsoft.Json.csproj \
+            src/GearQueue.ProtoBufNet/GearQueue.ProtoBufNet.csproj; do
+            dotnet pack "$proj" -c Release --no-build \
+              -p:Version=${{ steps.version.outputs.version }} \
+              -o ./artifacts
+          done
+
+      # Trusted Publishing: exchange the GitHub OIDC token for a short-lived
+      # (1-hour) NuGet API key. Kept right before the push so it can't expire.
+      # `user` is your nuget.org profile name, not your email.
+      - name: NuGet login (OIDC -> temp API key)
+        uses: NuGet/login@v1
+        id: login
+        with:
+          user: skourtis
+
+      - name: Push to NuGet
+        run: >
+          dotnet nuget push "./artifacts/*.nupkg"
+          --api-key ${{ steps.login.outputs.NUGET_API_KEY }}
+          --source https://api.nuget.org/v3/index.json
+          --skip-duplicate
+        # Pushing each .nupkg automatically pushes its matching .snupkg
+        # symbol package located alongside it.
+
+      - name: Create GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: >
+          gh release create "${{ github.ref_name }}"
+          ./artifacts/*.nupkg
+          --title "${{ github.ref_name }}"
+          --generate-notes
+          ${{ contains(github.ref_name, '-') && '--prerelease' || '' }}

@@ -1,10 +1,20 @@
 <Project>
     <PropertyGroup>
+        <!-- Lockstep version shared by every package in the family.
+             Overridden by CI via -p:Version=<tag> during release. -->
+        <Version>1.0.0-rc3</Version>
+
         <Authors>GearQueue</Authors>
         <RepositoryUrl>https://github.com/sskourtis/GearQueue</RepositoryUrl>
+        <RepositoryType>git</RepositoryType>
+        <PackageProjectUrl>https://github.com/sskourtis/GearQueue</PackageProjectUrl>
+        <PackageLicenseExpression>Apache-2.0</PackageLicenseExpression>
         <PackageTags>queue;gearman;csharp</PackageTags>
         <Description>High-performance queue library for Gearman Job Server.</Description>
         <PackageReadmeFile>nuget.README.md</PackageReadmeFile>
+        <PublishRepositoryUrl>true</PublishRepositoryUrl>
+        <IncludeSymbols>true</IncludeSymbols>
+        <SymbolPackageFormat>snupkg</SymbolPackageFormat>
     </PropertyGroup>
 
     <ItemGroup>

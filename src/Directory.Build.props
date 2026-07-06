@@ -1,8 +1,9 @@
 <Project>
     <PropertyGroup>
-        <!-- Lockstep version shared by every package in the family.
-             Overridden by CI via -p:Version=<tag> during release. -->
-        <Version>1.0.0-rc3</Version>
+        <!-- Placeholder for local builds only. Real releases get their version
+             from the git tag via -p:Version=<tag> in the release workflow, which
+             overrides this. A locally-packed package is therefore always -dev. -->
+        <Version>0.0.0-dev</Version>
 
         <Authors>GearQueue</Authors>
         <RepositoryUrl>https://github.com/sskourtis/GearQueue</RepositoryUrl>

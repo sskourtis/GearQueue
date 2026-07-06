@@ -18,6 +18,21 @@
         <SymbolPackageFormat>snupkg</SymbolPackageFormat>
     </PropertyGroup>
 
+    <!-- Shared floor for all Microsoft.Extensions.* references, matched to the
+         target runtime major. Use the LOWEST patch of the major (a floor, not a
+         floating "9.*"): a floating version snapshots to the latest patch at pack
+         time and forces NU1605 downgrades on consumers pinned to an earlier patch.
+         Consumers resolve the actual version they need. -->
+    <PropertyGroup Condition="'$(TargetFramework)' == 'net8.0'">
+        <MicrosoftExtensionsVersion>8.0.0</MicrosoftExtensionsVersion>
+    </PropertyGroup>
+    <PropertyGroup Condition="'$(TargetFramework)' == 'net9.0'">
+        <MicrosoftExtensionsVersion>9.0.0</MicrosoftExtensionsVersion>
+    </PropertyGroup>
+    <PropertyGroup Condition="'$(TargetFramework)' == 'net10.0'">
+        <MicrosoftExtensionsVersion>10.0.0</MicrosoftExtensionsVersion>
+    </PropertyGroup>
+
     <ItemGroup>
         <None Include="..\nuget.README.md" Pack="true" PackagePath="\"/>
     </ItemGroup>

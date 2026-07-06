@@ -36,3 +36,12 @@ jobs:
 
       - name: Test
         run: dotnet test GearQueue.sln -c Release --no-build
+
+      - name: Verify package consumption
+        # Packs every package and restores them from a consumer pinned to the
+        # runtime floor, failing on NU1605 downgrades. Catches dependency-range
+        # bugs the unit tests can't see (only the packed nuspec carries them).
+        run: |
+          for tfm in net8.0 net9.0 net10.0; do
+            bash scripts/verify-packaging.sh 1.0.0-ci "$tfm"
+          done

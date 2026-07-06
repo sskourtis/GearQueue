@@ -59,6 +59,15 @@ jobs:
               -o ./artifacts
           done
 
+      - name: Verify package consumption
+        # Last gate before publishing: prove the packed packages restore together
+        # from a consumer pinned to the runtime floor (fails on NU1605 downgrades),
+        # so a broken dependency range can never reach NuGet.
+        run: |
+          for tfm in net8.0 net9.0 net10.0; do
+            bash scripts/verify-packaging.sh ${{ steps.version.outputs.version }} "$tfm"
+          done
+
       # Trusted Publishing: exchange the GitHub OIDC token for a short-lived
       # (1-hour) NuGet API key. Kept right before the push so it can't expire.
       # `user` is your nuget.org profile name, not your email.

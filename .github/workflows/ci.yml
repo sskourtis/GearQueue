@@ -1,0 +1,38 @@
+name: CI
+
+# Builds and tests on every push to master and every pull request, across
+# all supported target frameworks. No publishing happens here.
+on:
+  push:
+    branches: [master]
+  pull_request:
+    branches: [master]
+
+# Cancel superseded runs for the same branch/PR to save CI minutes.
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-and-test:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: |
+            8.0.x
+            9.0.x
+            10.0.x
+
+      - name: Restore
+        run: dotnet restore GearQueue.sln
+
+      - name: Build
+        run: dotnet build GearQueue.sln -c Release --no-restore
+
+      - name: Test
+        run: dotnet test GearQueue.sln -c Release --no-build

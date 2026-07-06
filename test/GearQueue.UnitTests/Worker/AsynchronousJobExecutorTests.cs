@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using GearQueue.Options;
 using GearQueue.Worker;
 using GearQueue.Worker.Executor;
@@ -166,36 +165,39 @@ public class AsynchronousJobExecutorTests
     [Fact]
     public async Task Execute_ShouldExecuteJobsConcurrently_WhenCalledMultipleTimes()
     {
+        // Arrange
         const int taskDelayMs = 50;
+        var current = 0;
+        var peak = 0;
         var receivedResults = _sut.RegisterResults(_connectionId);
         _pipeline.InvokeAsync(Arg.Any<JobContext>()).Returns(async (info) =>
         {
-            info.Arg<JobContext>().SetResult(JobResult.Success);
-                
+            var running = Interlocked.Increment(ref current);
+            InterlockedMax(ref peak, running);
+
             await Task.Delay(taskDelayMs);
+
+            info.Arg<JobContext>().SetResult(JobResult.Success);
+            Interlocked.Decrement(ref current);
         });
-        
-        var stopwatch = Stopwatch.StartNew();
+
+        // Act
         for (var i = 0; i < MaxConcurrency; i++)
         {
-            // Arrange
             var context = CreateJobContext( _connectionId);
 
-            // Act
             var result = await _sut.Execute(context, CancellationToken.None);
-            
-            // Assert
+
             Assert.Null(result);
         }
 
         await _sut.WaitAllExecutions();
-        var elapsed = stopwatch.ElapsedMilliseconds;
 
-        // Assert
-        Assert.InRange(elapsed, taskDelayMs - 5, taskDelayMs + 5);
+        // Assert - all jobs ran at the same time
+        Assert.Equal(MaxConcurrency, peak);
         foreach (var (_, result) in receivedResults)
         {
-            Assert.Equal(JobResult.Success, result);;
+            Assert.Equal(JobResult.Success, result);
         }
     }
     
@@ -204,39 +206,52 @@ public class AsynchronousJobExecutorTests
     {
         // Arrange
         const int taskDelayMs = 50;
+        var current = 0;
+        var peak = 0;
         var receivedResults = _sut.RegisterResults(_connectionId);
         _pipeline.InvokeAsync(Arg.Any<JobContext>()).Returns(async (info) =>
         {
-            info.Arg<JobContext>().SetResult(JobResult.Success);
-                
+            var running = Interlocked.Increment(ref current);
+            InterlockedMax(ref peak, running);
+
             await Task.Delay(taskDelayMs);
+
+            info.Arg<JobContext>().SetResult(JobResult.Success);
+            Interlocked.Decrement(ref current);
         });
-        
-        var stopwatch = Stopwatch.StartNew();
+
+        // Act - submit twice the limit
         for (var i = 0; i < (MaxConcurrency * 2); i++)
         {
-            // Arrange
             var context = CreateJobContext( _connectionId);
 
-            // Act
             var result = await _sut.Execute(context, CancellationToken.None);
-            
-            // Assert #1
+
             Assert.Null(result);
         }
-        var elapsed = stopwatch.ElapsedMilliseconds;
-        
-        // Assert #2 - If we get out of the loop it means we're not blocked anymore.
-        Assert.InRange(elapsed, taskDelayMs - 5, taskDelayMs + 5);
 
         await _sut.WaitAllExecutions();
-        elapsed = stopwatch.ElapsedMilliseconds;
-        
-        // Assert #3
-        Assert.InRange(elapsed, (taskDelayMs * 2) - 5 , (taskDelayMs * 2) + 5);
+
+        // Assert - concurrency was capped at the limit and never exceeded it
+        Assert.Equal(MaxConcurrency, peak);
         foreach (var (_, result) in receivedResults)
         {
-            Assert.Equal(JobResult.Success, result);;
+            Assert.Equal(JobResult.Success, result);
         }
+    }
+
+    // Atomically raises target to value if value is greater. There is no
+    // built-in Interlocked.Max, so this is the standard CAS loop.
+    private static void InterlockedMax(ref int target, int value)
+    {
+        int current;
+        do
+        {
+            current = Volatile.Read(ref target);
+            if (value <= current)
+            {
+                return;
+            }
+        } while (Interlocked.CompareExchange(ref target, value, current) != current);
     }
 }

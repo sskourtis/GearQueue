@@ -158,4 +158,12 @@ internal static partial class LogMessages
         int port,
         string errorCode,
         string errorText);
+
+    [LoggerMessage(
+        Message = "Could not report the result of job {JobHandle}, it will be requeued by the server when the connection closes",
+        Level = LogLevel.Error)]
+    internal static partial void LogResultReportingFailure(
+        this ILogger logger,
+        string jobHandle,
+        Exception exception);
 }

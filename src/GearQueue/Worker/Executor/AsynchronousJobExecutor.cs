@@ -36,15 +36,22 @@ internal class AsynchronousJobExecutor(
     {
         try
         {
-            await CallPipeline(workerPipeline, context, metricsCollector);
+            JobResult result;
 
-            var result = context.Result ?? JobResult.PermanentFailure;
+            try
+            {
+                await CallPipeline(workerPipeline, context, metricsCollector);
+                result = context.Result ?? JobResult.PermanentFailure;
+            }
+            catch
+            {
+                // Already logged by CallPipeline
+                result = JobResult.PermanentFailure;
+            }
 
+            // Reported exactly once, outside the try above: a failure while reporting must not turn into a
+            // second, contradicting result
             await NotifyCallback(context, result);
-        }
-        catch
-        {
-            await NotifyCallback(context, JobResult.PermanentFailure);
         }
         finally
         {

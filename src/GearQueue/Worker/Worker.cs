@@ -43,8 +43,11 @@ public class Worker(
         var jobExecutors = new List<IJobExecutor>();
         JobManager? globalManager = null;
 
+        // AcrossServers: one limit shared by every connection. A dedicated synchronous executor per connection is
+        // only correct when there is a single connection in total (otherwise each connection would run a job at
+        // the same time and MaxConcurrency would be exceeded).
         if (options.ConcurrencyStrategy == ConcurrencyStrategy.AcrossServers &&
-            (options.Hosts.Count > 1 || options.MaxConcurrency > 1))
+            (options.Hosts.Sum(h => h.Connections) > 1 || options.MaxConcurrency > 1))
         {
             logger.LogInformation("Using shared job manager with asynchronous job executor");
             var executor = new AsynchronousJobExecutor(options, workerPipeline, loggerFactory, metricsCollector);

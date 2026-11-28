@@ -72,7 +72,8 @@ public class Producer : IDisposable, INamedProducer
     private readonly ILogger _logger;
     private readonly ProducerOptions _options;
     private readonly IConnectionPool[] _connectionPools;
-    private readonly IGearQueueJobSerializer? _jobSerializer;
+    // Defaults to System.Text.Json when no serializer is given
+    private readonly IGearQueueJobSerializer _jobSerializer = new GearQueueJsonJobSerializer();
     private readonly IMetricsCollector? _metricsCollector;
     
     private int _distributionStrategyCounter;
@@ -93,7 +94,7 @@ public class Producer : IDisposable, INamedProducer
     {
         _logger = loggerFactory.CreateLogger<Producer>();
         _options = options;
-        _jobSerializer = jobSerializer;
+        _jobSerializer = jobSerializer ?? _jobSerializer;
         _metricsCollector = metricsCollector;
         _connectionPools = options.ConnectionPools
             .Select(x => new ConnectionPool(x, loggerFactory, new ConnectionFactory(), new TimeProvider(), metricsCollector))
@@ -114,7 +115,7 @@ public class Producer : IDisposable, INamedProducer
     {
         _logger = loggerFactory.CreateLogger<Producer>();
         _options = options;
-        _jobSerializer = jobSerializer;
+        _jobSerializer = jobSerializer ?? _jobSerializer;
         _metricsCollector = metricsCollector;
         _connectionPools = options.ConnectionPools
             .Select(connectionPoolFactory.Create)
@@ -143,15 +144,11 @@ public class Producer : IDisposable, INamedProducer
 
     public async Task<bool> Produce<T>(string functionName, T job, CancellationToken cancellationToken = default)
     {
-        ArgumentNullException.ThrowIfNull(_jobSerializer);
-
         return await Produce(functionName, _jobSerializer.Serialize(job), cancellationToken);
     }
     
     public async Task<bool> Produce<T>(string functionName, T job, JobOptions options, CancellationToken cancellationToken = default)
     {
-        ArgumentNullException.ThrowIfNull(_jobSerializer);
-
         return await Produce(functionName, _jobSerializer.Serialize(job), options, cancellationToken);
     }
     

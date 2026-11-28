@@ -9,17 +9,31 @@ public interface IProducerFactory
     IProducer GetRequired(string name);
 }
 
-public class ProducerFactory(IEnumerable<INamedProducer> producerInstances) : IProducerFactory
+public class ProducerFactory(IEnumerable<INamedProducer> producerInstances, IProducer? defaultProducer = null) : IProducerFactory
 {
-    private readonly Dictionary<string, INamedProducer> _producers = producerInstances
-        .ToDictionary(x => x.Name, x => x);
+    private const string DefaultName = "default";
 
-    public IProducer? Get(string name = "default")
+    private readonly Dictionary<string, IProducer> _producers = BuildLookup(producerInstances, defaultProducer);
+
+    private static Dictionary<string, IProducer> BuildLookup(IEnumerable<INamedProducer> named, IProducer? defaultProducer)
+    {
+        var producers = named.ToDictionary(x => x.Name, IProducer (x) => x);
+
+        // The default producer (AddProducer) is registered as IProducer, not as a named producer
+        if (defaultProducer is not null)
+        {
+            producers.TryAdd(DefaultName, defaultProducer);
+        }
+
+        return producers;
+    }
+
+    public IProducer? Get(string name = DefaultName)
     {
         return _producers.GetValueOrDefault(name);
     }
 
-    public IProducer GetRequired(string name = "default")
+    public IProducer GetRequired(string name = DefaultName)
     {
         return _producers.TryGetValue(name, out var producer) 
             ? producer 

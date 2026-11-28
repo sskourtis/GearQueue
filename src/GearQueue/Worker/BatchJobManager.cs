@@ -6,7 +6,7 @@ namespace GearQueue.Worker;
 
 internal interface IBatchJobManager
 {
-    (TimeSpan?, IEnumerable<JobContext>?) TryGetJobs(int connectionId, JobAssign? job);
+    (TimeSpan?, IEnumerable<JobContext>?) TryGetJobs(int connectionId, JobAssign? job, CancellationToken cancellationToken = default);
     
     string FunctionName { get; }
 }
@@ -29,7 +29,7 @@ internal class BatchJobManager(string functionName, HandlerOptions options, IMet
 
     public string FunctionName => functionName;
     
-    public (TimeSpan?, IEnumerable<JobContext>?) TryGetJobs(int connectionId, JobAssign? job)
+    public (TimeSpan?, IEnumerable<JobContext>?) TryGetJobs(int connectionId, JobAssign? job, CancellationToken cancellationToken = default)
     {
         List<BatchData>? readyToRunBatches;
         TimeSpan? nextTimeout; 
@@ -45,7 +45,7 @@ internal class BatchJobManager(string functionName, HandlerOptions options, IMet
                 var context = new JobContext(b.Jobs,
                     b.Key,
                     options.Serializer,
-                    CancellationToken.None)
+                    cancellationToken)
                 {
                     HandlerType = options.Type
                 };

@@ -195,4 +195,12 @@ internal static partial class LogMessages
         string host,
         int port,
         string reason);
+
+    [LoggerMessage(
+        Message = "Batch handler for {Function} is used with concurrency strategy {Strategy}: batches are only filled with jobs from a single server or connection. Use AcrossServers to fill batches from every connection",
+        Level = LogLevel.Warning)]
+    internal static partial void LogBatchingWithoutSharedExecutor(
+        this ILogger logger,
+        string function,
+        GearQueue.Options.ConcurrencyStrategy strategy);
 }

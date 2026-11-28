@@ -1,6 +1,7 @@
 using GearQueue.Logging;
 using GearQueue.Metrics;
 using GearQueue.Options;
+using GearQueue.Options.Validation;
 using GearQueue.Worker.Executor;
 using GearQueue.Worker.Pipeline;
 using Microsoft.Extensions.Logging;
@@ -30,15 +31,35 @@ public class Worker(
     /// <exception cref="ArgumentException">Unsupported concurrency strategy</exception>
     public async Task Start(CancellationToken cancellationToken)
     {
-        foreach (var (_, handlerOptions) in handlers)
+        var logger = loggerFactory.CreateLogger<Worker>();
+        var batchValidator = new BatchOptionsValidator();
+
+        foreach (var (function, handlerOptions) in handlers)
         {
             if (!handlerOptions.Type.IsAssignableTo(typeof(IHandler)))
             {
                 throw new ApplicationException($"Handler {handlerOptions.Type.FullName} does not implement IGearQueueHandler");
             }
-        }
 
-        var logger = loggerFactory.CreateLogger<Worker>();
+            if (handlerOptions.Batch is null)
+            {
+                continue;
+            }
+
+            var validation = batchValidator.Validate(handlerOptions.Batch);
+
+            if (!validation.IsValid)
+            {
+                throw new ArgumentException(
+                    $"Invalid batch options for function {function}: {string.Join(", ", validation.Errors)}",
+                    nameof(handlers));
+            }
+
+            if (options.ConcurrencyStrategy != ConcurrencyStrategy.AcrossServers)
+            {
+                logger.LogBatchingWithoutSharedExecutor(function, options.ConcurrencyStrategy);
+            }
+        }
         
         var jobExecutors = new List<IJobExecutor>();
         JobManager? globalManager = null;

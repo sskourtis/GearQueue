@@ -1,4 +1,5 @@
 using System.Net.Sockets;
+using System.Text;
 using GearQueue.Logging;
 using GearQueue.Metrics;
 using GearQueue.Network;
@@ -37,6 +38,8 @@ public interface IProducer
     /// <param name="options">Extra submission options</param>
     /// <param name="cancellationToken">Optional cancellation token</param>
     /// <returns>true if the job was successfully submitted to the gearman job server</returns>
+    /// <exception cref="ArgumentException">The encoded unique ID (<see cref="JobOptions.UniqueId"/> and
+    /// <see cref="JobOptions.BatchKey"/>) exceeds <see cref="JobOptions.MaxUniqueIdBytes"/> bytes.</exception>
     Task<bool> Produce(string functionName, byte[] data, JobOptions options, CancellationToken cancellationToken = default);
     
     /// <summary>
@@ -56,6 +59,8 @@ public interface IProducer
     /// <param name="options">Extra submission options</param>
     /// <param name="cancellationToken">Optional cancellation token</param>
     /// <returns>true if the job was successfully submitted to the gearman job server</returns>
+    /// <exception cref="ArgumentException">The encoded unique ID (<see cref="JobOptions.UniqueId"/> and
+    /// <see cref="JobOptions.BatchKey"/>) exceeds <see cref="JobOptions.MaxUniqueIdBytes"/> bytes.</exception>
     Task<bool> Produce<T>(string functionName, T job, JobOptions options, CancellationToken cancellationToken = default);
 }
 
@@ -292,9 +297,16 @@ public class Producer : IDisposable, INamedProducer
 
     private static RequestPacket CreateSubmitRequest(string functionName, byte[] data, JobOptions options)
     {
-        var uniqueId = options.CorrelationId is not null || options.BatchKey is not null
-            ? UniqueId.Create(options.CorrelationId ?? Guid.NewGuid().ToString("N"), options.BatchKey)
-            : Guid.NewGuid().ToString("N");
+        var uniqueId = UniqueId.Create(options.UniqueId ?? Guid.NewGuid().ToString("N"), options.BatchKey);
+
+        if (Encoding.UTF8.GetByteCount(uniqueId) > JobOptions.MaxUniqueIdBytes)
+        {
+            throw new ArgumentException(
+                $"The encoded unique ID ('{uniqueId}') is longer than {JobOptions.MaxUniqueIdBytes} bytes, the limit " +
+                $"of the gearman job server. Shorten {nameof(JobOptions.UniqueId)} and/or {nameof(JobOptions.BatchKey)} " +
+                $"(when {nameof(JobOptions.UniqueId)} is not set, a 32 character random ID is used).",
+                nameof(options));
+        }
 
         return RequestFactory.SubmitJob(functionName, uniqueId, data, options.Priority);
     }

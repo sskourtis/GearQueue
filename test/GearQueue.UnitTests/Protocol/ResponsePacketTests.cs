@@ -75,7 +75,7 @@ public class ResponsePacketTests
         // Assert
         Assert.Equal(handle, jobAssigned.JobHandle);
         Assert.Equal(functionName, jobAssigned.FunctionName);
-        Assert.Equal(uniqueId, jobAssigned.CorrelationId);
+        Assert.Equal(uniqueId, jobAssigned.UniqueId);
         Assert.Equal(payload, jobAssigned.Data.ToArray());
     }
     
@@ -100,7 +100,7 @@ public class ResponsePacketTests
         // Assert
         Assert.Equal(handle, jobAssigned.JobHandle);
         Assert.Equal(functionName, jobAssigned.FunctionName);
-        Assert.Equal(cid, jobAssigned.CorrelationId);
+        Assert.Equal(cid, jobAssigned.UniqueId);
         Assert.Equal(batchKey, jobAssigned.BatchKey);
         Assert.Equal(payload, jobAssigned.Data.ToArray());
     }
@@ -124,7 +124,7 @@ public class ResponsePacketTests
         // Assert
         Assert.Equal(handle, jobAssigned.JobHandle);
         Assert.Equal(functionName, jobAssigned.FunctionName);
-        Assert.Equal(uniqueId, jobAssigned.CorrelationId);
+        Assert.Equal(uniqueId, jobAssigned.UniqueId);
         Assert.Equal(reducer, jobAssigned.Reducer);
         Assert.Equal(payload, jobAssigned.Data.ToArray());
     }

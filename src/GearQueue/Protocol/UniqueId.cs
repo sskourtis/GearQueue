@@ -1,38 +1,44 @@
 namespace GearQueue.Protocol;
 
+/// <summary>
+/// Encodes the user unique ID and the optional batch key into the single gearman unique ID: <c>uniqueId|batchKey</c>.
+/// '|' inside either part is escaped as %7C and '%' as %25, so decoding always returns the original values.
+/// </summary>
 internal static class UniqueId
 {
-    internal static string Create(string correlationId, string? batchKey)
+    private const char Delimiter = '|';
+
+    internal static string Create(string uniqueId, string? batchKey)
     {
         if (string.IsNullOrWhiteSpace(batchKey))
         {
-            return EscapeIfContainsDelimiter(correlationId);       
+            return Escape(uniqueId);
         }
         
-        return $"{EscapeIfContainsDelimiter(correlationId)}|{EscapeIfContainsDelimiter(batchKey)}";
+        return $"{Escape(uniqueId)}{Delimiter}{Escape(batchKey)}";
     }
 
-    internal static (string CorrelationId, string? BatchKey) Decode(string uniqueId)
+    internal static (string UniqueId, string? BatchKey) Decode(string uniqueId)
     {
-        // correlation id is always included, if it contains a delimiter then the second part is the batch key
-        
-        if (uniqueId.Contains('|'))
+        // The unique id is always included, if it contains a delimiter then the second part is the batch key
+        var delimiterIndex = uniqueId.IndexOf(Delimiter);
+
+        if (delimiterIndex >= 0)
         {
-            var split = uniqueId.Split('|');
-            
-            return (DeEscapeIfContainsDelimiter(split[0]), DeEscapeIfContainsDelimiter(split[1]));
+            return (Unescape(uniqueId[..delimiterIndex]), Unescape(uniqueId[(delimiterIndex + 1)..]));
         }
 
-        return (DeEscapeIfContainsDelimiter(uniqueId), null);
+        return (Unescape(uniqueId), null);
     }
 
-    private static string EscapeIfContainsDelimiter(string val)
-    {
-        return val.Contains('|') ? val.Replace("|", "%7C") : val;
-    }
-    
-    private static string DeEscapeIfContainsDelimiter(string val)
-    {
-        return val.Contains("%7C") ? val.Replace("%7C", "|") : val;
-    }
+    // '%' is escaped first so that an escaped delimiter can never be confused with literal text
+    private static string Escape(string value) =>
+        value.Contains('%') || value.Contains(Delimiter)
+            ? value.Replace("%", "%25").Replace("|", "%7C")
+            : value;
+
+    private static string Unescape(string value) =>
+        value.Contains('%')
+            ? value.Replace("%7C", "|").Replace("%25", "%")
+            : value;
 }

@@ -114,4 +114,21 @@ public class UniqueIdTests
         Assert.Equal("Test|123", cid);
         Assert.Equal("Batch|12", batch);
     }
+
+    [InlineData("plain", null)]
+    [InlineData("with|delimiter", "key|with|delimiters")]
+    [InlineData("100%", "50%")]
+    [InlineData("literal%7C", "literal%25")]
+    [InlineData("%|%", "|%|")]
+    [InlineData("%257C", "%%7C%")]
+    [Theory]
+    public void Decode_ReturnsTheOriginalValues_ForAnyContent(string uniqueId, string? batchKey)
+    {
+        // Act
+        var (decodedUniqueId, decodedBatchKey) = UniqueId.Decode(UniqueId.Create(uniqueId, batchKey));
+
+        // Assert
+        Assert.Equal(uniqueId, decodedUniqueId);
+        Assert.Equal(batchKey, decodedBatchKey);
+    }
 }

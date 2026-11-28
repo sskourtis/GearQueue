@@ -106,13 +106,13 @@ public class ProducerTests
         var jobOptions = priority.HasValue
             ? new JobOptions
             {
-                CorrelationId = _cid,
+                UniqueId = _cid,
                 Priority = priority.Value,
                 BatchKey = batchKey,
             }
             : new JobOptions
             {
-                CorrelationId = _cid,
+                UniqueId = _cid,
                 BatchKey = batchKey,
             };
 
@@ -162,13 +162,13 @@ public class ProducerTests
         var jobOptions = priority.HasValue
             ? new JobOptions
             {
-                CorrelationId = _cid,
+                UniqueId = _cid,
                 Priority = priority.Value,
                 BatchKey = batchKey,
             }
             : new JobOptions
             {
-                CorrelationId = _cid,
+                UniqueId = _cid,
                 BatchKey = batchKey,
             };
         
@@ -204,7 +204,7 @@ public class ProducerTests
 
         var jobOptions = new JobOptions
         {
-            CorrelationId = _cid,
+            UniqueId = _cid,
         };
 
         // Act
@@ -239,7 +239,7 @@ public class ProducerTests
 
         var jobOptions = new JobOptions
         {
-            CorrelationId = _cid,
+            UniqueId = _cid,
         };
 
         // Act
@@ -274,7 +274,7 @@ public class ProducerTests
 
         var jobOptions = new JobOptions
         {
-            CorrelationId = _cid,
+            UniqueId = _cid,
         };
 
         // Act
@@ -313,7 +313,7 @@ public class ProducerTests
 
         var jobOptions = new JobOptions
         {
-            CorrelationId = _cid,
+            UniqueId = _cid,
         };
 
         // Act
@@ -360,7 +360,7 @@ public class ProducerTests
 
         var jobOptions = new JobOptions
         {
-            CorrelationId = _cid,
+            UniqueId = _cid,
         };
 
         // Act
@@ -402,7 +402,7 @@ public class ProducerTests
 
         var jobOptions = new JobOptions
         {
-            CorrelationId = _cid,
+            UniqueId = _cid,
         };
 
         // Act
@@ -444,7 +444,7 @@ public class ProducerTests
 
         var jobOptions = new JobOptions
         {
-            CorrelationId = _cid,
+            UniqueId = _cid,
         };
 
         // Act
@@ -490,7 +490,7 @@ public class ProducerTests
 
         var jobOptions = new JobOptions
         {
-            CorrelationId = _cid,
+            UniqueId = _cid,
         };
 
         // Act
@@ -643,5 +643,60 @@ public class ProducerTests
         // Act & Assert
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
             _sut.Produce(_functionName, _data, new CancellationToken(true)));
+    }
+
+    [InlineData(65, null)]
+    [InlineData(40, 30)]
+    [InlineData(null, 32)] // 32 character random unique id + delimiter + 32 byte key
+    [Theory]
+    public async Task Produce_Throws_WhenTheEncodedUniqueIdExceeds64Bytes(int? uniqueIdLength, int? batchKeyLength)
+    {
+        // Arrange
+        var (pool, _) = SetupSut(SinglePool());
+        SetupPool(pool, PacketType.JobCreated);
+
+        var options = new JobOptions
+        {
+            UniqueId = uniqueIdLength is null ? null : new string('u', uniqueIdLength.Value),
+            BatchKey = batchKeyLength is null ? null : new string('k', batchKeyLength.Value),
+        };
+
+        // Act & Assert: rejected before touching the network
+        await Assert.ThrowsAsync<ArgumentException>(() => _sut.Produce(_functionName, _data, options, CancellationToken.None));
+        await pool.DidNotReceive().Get(Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task Produce_CountsBytesNotCharacters_WhenValidatingTheUniqueId()
+    {
+        // Arrange
+        var (pool, _) = SetupSut(SinglePool());
+        SetupPool(pool, PacketType.JobCreated);
+
+        // 33 characters, 66 bytes in UTF-8
+        var options = new JobOptions { UniqueId = new string('\u00e9', 33) };
+
+        // Act & Assert
+        await Assert.ThrowsAsync<ArgumentException>(() => _sut.Produce(_functionName, _data, options, CancellationToken.None));
+    }
+
+    [InlineData(64, null)]
+    [InlineData(null, 31)]
+    [InlineData(30, 33)]
+    [Theory]
+    public async Task Produce_Succeeds_WhenTheEncodedUniqueIdIsAtMost64Bytes(int? uniqueIdLength, int? batchKeyLength)
+    {
+        // Arrange
+        var (pool, _) = SetupSut(SinglePool());
+        SetupPool(pool, PacketType.JobCreated);
+
+        var options = new JobOptions
+        {
+            UniqueId = uniqueIdLength is null ? null : new string('u', uniqueIdLength.Value),
+            BatchKey = batchKeyLength is null ? null : new string('k', batchKeyLength.Value),
+        };
+
+        // Act & Assert
+        Assert.True(await _sut.Produce(_functionName, _data, options, CancellationToken.None));
     }
 }

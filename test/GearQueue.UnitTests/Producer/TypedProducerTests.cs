@@ -55,7 +55,7 @@ public class TypedProducerTests
         var jobOptions = new JobOptions
         {
             BatchKey = RandomData.GetString(5),
-            CorrelationId = RandomData.GetString(10),
+            UniqueId = RandomData.GetString(10),
         };
         
         _serializer.Serialize(job).Returns(rawData);
@@ -109,7 +109,7 @@ public class TypedProducerTests
         var jobOptions = new JobOptions
         {
             BatchKey = RandomData.GetString(5),
-            CorrelationId = RandomData.GetString(10),
+            UniqueId = RandomData.GetString(10),
         };
         
         _serializer.Serialize(job).Returns(rawData);

@@ -230,4 +230,18 @@ public class RequestFactoryTests
         Assert.Equal(new byte[]{0,0,0, (byte)expectedPayload.Length}, requestPacket.FullData.AsSpan(8, 4));
         Assert.Equal(expectedPayload, requestPacket.FullData.AsSpan(12));;
     }
+
+    [InlineData("H:server-\u00e9:1")]
+    [InlineData("\u6f22\u5b57")]
+    [Theory]
+    public void GetStatusPackets_AreSizedInBytes_ForNonAsciiValues(string value)
+    {
+        var expected = System.Text.Encoding.UTF8.GetBytes(value);
+
+        foreach (var packet in new[] { RequestFactory.GetStatus(value), RequestFactory.GetStatusUnique(value) })
+        {
+            Assert.Equal(expected, packet.FullData[12..]);
+            Assert.Equal(expected.Length, System.Buffers.Binary.BinaryPrimitives.ReadInt32BigEndian(packet.FullData.AsSpan(8, 4)));
+        }
+    }
 }

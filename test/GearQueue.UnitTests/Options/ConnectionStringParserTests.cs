@@ -132,4 +132,79 @@ public class ConnectionStringParserTests
         Assert.Equal(10, options.Hosts[1].Connections);
         Assert.Equal(2, options.Hosts[1].ReconnectTimeout.TotalSeconds);
     }
+
+    [Fact]
+    public void PortKey_DoesNotOverrideThePortsOfTheHosts()
+    {
+        var options = ConnectionStringParser.ParseToProducerOptions("Hosts=a:4731,b:4732; Port=9999");
+
+        Assert.Equal([4731, 4732], options.ConnectionPools.Select(p => p.Host.Port));
+    }
+
+    [InlineData("Hosts=a; MaxConnections=abc")]
+    [InlineData("Hosts=a; ReceiveTimeout=5s")]
+    [InlineData("Hosts=a; DistributionStrategy=Fastest")]
+    [InlineData("Hosts=a:port")]
+    [InlineData("Hosts=a; NoEqualsSign")]
+    [Theory]
+    public void InvalidValues_Throw_InsteadOfSilentlyKeepingTheDefault(string connectionString)
+    {
+        Assert.Throws<FormatException>(() => ConnectionStringParser.ParseToProducerOptions(connectionString));
+    }
+
+    [Fact]
+    public void Ipv6Hosts_AreSupportedInBrackets()
+    {
+        var options = ConnectionStringParser.ParseToWorkerOptions("Hosts=[::1]:4735,[fe80::1]");
+
+        Assert.Equal("::1", options.Hosts[0].Host.Hostname);
+        Assert.Equal(4735, options.Hosts[0].Host.Port);
+        Assert.Equal("fe80::1", options.Hosts[1].Host.Hostname);
+        Assert.Equal(4730, options.Hosts[1].Host.Port);
+    }
+
+    [Fact]
+    public void Keys_AreCaseInsensitive()
+    {
+        var options = ConnectionStringParser.ParseToProducerOptions("hosts=a; maxconnections=5; distributionstrategy=random");
+
+        Assert.Equal(5, options.ConnectionPools[0].MaxConnections);
+        Assert.Equal(DistributionStrategy.Random, options.DistributionStrategy);
+    }
+
+    [Fact]
+    public void TimeSpans_AreParsedWithTheInvariantCulture()
+    {
+        var culture = System.Globalization.CultureInfo.CurrentCulture;
+
+        try
+        {
+            System.Globalization.CultureInfo.CurrentCulture = new System.Globalization.CultureInfo("fr-FR");
+
+            var options = ConnectionStringParser.ParseToProducerOptions("Hosts=a; ReceiveTimeout=00:00:01.500");
+
+            Assert.Equal(TimeSpan.FromMilliseconds(1500), options.ConnectionPools[0].Host.ReceiveTimeout);
+        }
+        finally
+        {
+            System.Globalization.CultureInfo.CurrentCulture = culture;
+        }
+    }
+
+    [Fact]
+    public void KeysOfTheOtherSide_AreIgnored_SoAConnectionStringCanBeShared()
+    {
+        const string shared = "Hosts=a; MaxConnections=10; MaxConcurrency=4; Connections=2";
+
+        Assert.Equal(10, ConnectionStringParser.ParseToProducerOptions(shared).ConnectionPools[0].MaxConnections);
+        Assert.Equal(4, ConnectionStringParser.ParseToWorkerOptions(shared).MaxConcurrency);
+    }
+
+    [Fact]
+    public void EmptyHostEntries_AreIgnored()
+    {
+        var options = ConnectionStringParser.ParseToWorkerOptions("Hosts=a, b,;");
+
+        Assert.Equal(["a", "b"], options.Hosts.Select(h => h.Host.Hostname));
+    }
 }

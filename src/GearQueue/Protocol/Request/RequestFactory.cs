@@ -16,14 +16,15 @@ internal static class RequestFactory
     
     internal static RequestPacket GetStatus(string jobHandle)
     {
-        var request = Create(PacketType.GetStatus, jobHandle.Length);
+        // Sized in UTF-8 bytes, not characters
+        var request = Create(PacketType.GetStatus, Encoding.UTF8.GetByteCount(jobHandle));
 
         return request.WriteString(jobHandle);
     }
     
     internal static RequestPacket GetStatusUnique(string uniqueId)
     {
-        var request = Create(PacketType.GetStatusUnique, uniqueId.Length);
+        var request = Create(PacketType.GetStatusUnique, Encoding.UTF8.GetByteCount(uniqueId));
 
         return request.WriteString(uniqueId);
     }

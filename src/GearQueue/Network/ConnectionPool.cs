@@ -61,7 +61,8 @@ internal class ConnectionPool : IDisposable, IConnectionPool
             options.Host,
             options.HealthErrorThreshold, 
             options.HealthCheckInterval,
-            loggerFactory);
+            loggerFactory,
+            metricsCollector);
         _connectionsInUseSemaphore = new SemaphoreSlim(options.MaxConnections, options.MaxConnections);
     }
     
@@ -236,8 +237,14 @@ internal class ConnectionPool : IDisposable, IConnectionPool
     {
         while (_freeConnections.TryDequeue(out var connectionInfo))
         {
-            try { connectionInfo.Connection.Dispose(); } catch { /* Ignore */ }
+            DiscardQuietly(connectionInfo.Connection);
         }
+    }
+
+    private void DiscardQuietly(IConnection connection)
+    {
+        _metricsCollector?.PoolConnectionDiscarded(_options.Host.Hostname, _options.Host.Port);
+        try { connection.Dispose(); } catch { /* Ignore */ }
     }
 
     /// <summary>
@@ -255,12 +262,12 @@ internal class ConnectionPool : IDisposable, IConnectionPool
             
         while (_freeConnections.TryDequeue(out var connectionInfo))
         {
-            try { connectionInfo.Connection.Dispose(); } catch { /* Ignore */ }
+            DiscardQuietly(connectionInfo.Connection);
         }
 
         foreach (var reservedConnection in _reservedConnections.Values)
         {
-            try { reservedConnection.Connection.Dispose(); } catch { /* Ignore */ }
+            DiscardQuietly(reservedConnection.Connection);
         }
         
         _reservedConnections.Clear();

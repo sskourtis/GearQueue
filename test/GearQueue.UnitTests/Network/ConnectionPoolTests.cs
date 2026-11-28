@@ -514,6 +514,87 @@ public class ConnectionPoolTests
         Assert.Same(next, await pool.Get(TestContext.Current.CancellationToken));
     }
 
+    [Fact]
+    public void Constructor_ReportsTheInitialHealthyState()
+    {
+        // Arrange
+        var metrics = Substitute.For<GearQueue.Metrics.IMetricsCollector>();
+
+        // Act
+        _ = new ConnectionPool(_options, _loggerFactory, _connectionFactory, _timeProvider, metrics);
+
+        // Assert
+        metrics.Received(1).PoolIsHealthy(_options.Host.Hostname, _options.Host.Port);
+    }
+
+    [Fact]
+    public async Task Return_ReportsUnhealthy_WhenErrorsReachTheThreshold()
+    {
+        // Arrange
+        var metrics = Substitute.For<GearQueue.Metrics.IMetricsCollector>();
+        var id = 0;
+        _connectionFactory.CreateConnection(_loggerFactory, _options.Host).Returns(_ => CreateMockConnection(++id));
+        var pool = new ConnectionPool(_options, _loggerFactory, _connectionFactory, _timeProvider, metrics);
+
+        // Act
+        for (var i = 0; i < _options.HealthErrorThreshold; i++)
+        {
+            pool.Return(await pool.Get(TestContext.Current.CancellationToken), hasError: true);
+        }
+
+        // Assert
+        metrics.Received(1).PoolIsUnhealthy(_options.Host.Hostname, _options.Host.Port);
+    }
+
+    [Fact]
+    public async Task Dispose_ReportsEveryClosedConnectionAsDiscarded()
+    {
+        // Arrange: one idle and one in-use connection
+        var metrics = Substitute.For<GearQueue.Metrics.IMetricsCollector>();
+        var id = 0;
+        _connectionFactory.CreateConnection(_loggerFactory, _options.Host).Returns(_ => CreateMockConnection(++id));
+        var pool = new ConnectionPool(_options, _loggerFactory, _connectionFactory, _timeProvider, metrics);
+
+        var idle = await pool.Get(TestContext.Current.CancellationToken);
+        await pool.Get(TestContext.Current.CancellationToken);
+        pool.Return(idle);
+
+        // Act
+        pool.Dispose();
+
+        // Assert: the open-connections gauge goes back to zero
+        metrics.Received(2).PoolConnectionCreated(Arg.Any<string>(), Arg.Any<int>(), Arg.Any<TimeSpan>());
+        metrics.Received(2).PoolConnectionDiscarded(_options.Host.Hostname, _options.Host.Port);
+    }
+
+    [Fact]
+    public async Task DrainOnUnhealthy_ReportsDrainedConnectionsAsDiscarded()
+    {
+        // Arrange: two idle connections and enough in-use ones to fail the health check
+        var metrics = Substitute.For<GearQueue.Metrics.IMetricsCollector>();
+        var id = 0;
+        _connectionFactory.CreateConnection(_loggerFactory, _options.Host).Returns(_ => CreateMockConnection(++id));
+        var pool = new ConnectionPool(_options, _loggerFactory, _connectionFactory, _timeProvider, metrics);
+
+        var connections = new List<IConnection>();
+        for (var i = 0; i < _options.HealthErrorThreshold + 2; i++)
+        {
+            connections.Add(await pool.Get(TestContext.Current.CancellationToken));
+        }
+
+        pool.Return(connections[0]);
+        pool.Return(connections[1]);
+
+        // Act: errors reach the threshold, the pool becomes unhealthy and drains its idle connections
+        foreach (var connection in connections.Skip(2))
+        {
+            pool.Return(connection, hasError: true);
+        }
+
+        // Assert: every created connection was reported as discarded
+        metrics.Received(connections.Count).PoolConnectionDiscarded(_options.Host.Hostname, _options.Host.Port);
+    }
+
     private ConnectionPool CreatePool()
     {
         return new ConnectionPool(_options, _loggerFactory, _connectionFactory, _timeProvider);

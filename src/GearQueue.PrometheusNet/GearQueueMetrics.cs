@@ -36,7 +36,7 @@ public class GearQueueMetrics
     
     public Histogram PoolConnectionsReturnedWaitTime { get; init; } =
         Prometheus.Metrics.CreateHistogram("gearqueue_pool_connections_returned_wait_seconds",
-            "Number of connections created by the pool",
+            "Time spent waiting to obtain a connection from the pool",
             configuration: new HistogramConfiguration
             {
                 Buckets = [0.1, 0.2, 0.5, 1, 2, 5, 10],
@@ -68,7 +68,7 @@ public class GearQueueMetrics
     
     public Counter JobsHandledCounter { get; init; } = Prometheus.Metrics.CreateCounter(
         name: "gearqueue_jobs_handled_total",
-        help: "Elapsed time of the query",
+        help: "Total number of jobs handled, by result",
         configuration: new CounterConfiguration
         {
             LabelNames = ["function_name", "status"],
@@ -77,27 +77,27 @@ public class GearQueueMetrics
     
     public Histogram JobsHandledHistogram { get; init; } = Prometheus.Metrics.CreateHistogram(
         name: "gearqueue_jobs_handled_seconds",
-        help: "Elapsed time of the query",
+        help: "Time spent handling jobs, by result (for a batch, its duration is recorded once per job)",
         configuration: new HistogramConfiguration
         {
-            Buckets = [10.0, 100, 300, 500, 1000, 2500, 5000, 10000],
+            Buckets = [0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10, 30, 60, 300],
             LabelNames = ["function_name", "status"],
         }
     );
     
     public Histogram BatchSizeHistogram = Prometheus.Metrics.CreateHistogram(
         name: "gearqueue_batch_size",
-        help: "Elapsed time of the query",
+        help: "Number of jobs in each batch handed to a batch handler",
         configuration: new HistogramConfiguration
         {
-            Buckets = [10, 20, 50, 100, 500, 750, 1000],
+            Buckets = [1, 2, 5, 10, 20, 50, 100, 250, 500, 1000],
             LabelNames = ["function_name", "key"],
         }
     );
     
     public Histogram HandlerWaitTimeHistogram =  Prometheus.Metrics.CreateHistogram(
         name: "gearqueue_handler_wait_seconds",
-        help: "Elapsed time of the query",
+        help: "Time a received job waited for a free execution slot (MaxConcurrency)",
         configuration: new HistogramConfiguration
         {
             Buckets = [0.01, 0.05, 0.1, 0.3, 0.7, 1, 3, 5, 10]

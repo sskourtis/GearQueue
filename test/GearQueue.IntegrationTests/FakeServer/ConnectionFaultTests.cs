@@ -194,13 +194,17 @@ public class ConnectionFaultTests
     [Fact]
     public async Task GetPacket_WhenServerClosesTheConnection_ThrowsAndMarksBroken()
     {
-        await using var server = new FakeGearmanServer((c, _) =>
+        var connected = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        await using var server = new FakeGearmanServer(async (c, ct) =>
         {
+            // Reset only once the client finished connecting, otherwise Connect itself may observe the reset
+            await connected.Task.WaitAsync(ct);
             c.Reset();
-            return Task.CompletedTask;
         });
         using var connection = CreateConnection(server);
         await connection.Connect();
+        connected.SetResult();
 
         await Assert.ThrowsAsync<SocketException>(() => connection.GetPacket());
         Assert.True(connection.IsBroken);

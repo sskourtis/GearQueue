@@ -7,19 +7,18 @@ using Microsoft.Extensions.Logging;
 
 namespace GearQueue.Network;
 
-internal interface IConnectionPool
+internal interface IConnectionPool : IDisposable
 {
     bool IsHealthy { get; }
     bool ShouldTryConnection();
     Task<IConnection> Get(CancellationToken cancellationToken = default);
     void Return(IConnection connection, bool hasError = false);
-    void Dispose();
 }
 
 /// <summary>
 /// Manages a pool of reusable connections to a specific host.
 /// </summary>
-internal class ConnectionPool : IDisposable, IConnectionPool
+internal class ConnectionPool : IConnectionPool
 {
     private readonly ILogger<ConnectionPool> _logger;
     private readonly ConnectionPoolOptions _options;
@@ -271,8 +270,7 @@ internal class ConnectionPool : IDisposable, IConnectionPool
         }
         
         _reservedConnections.Clear();
-        
-        GC.SuppressFinalize(this);
+
     }
 
     private void ThrowIfDisposed()

@@ -82,7 +82,7 @@ internal static class RequestPacketUtils
         byte[] value,
         ref int offset)
     {
-        request.WriteBytes(value, offset);;
+        request.WriteBytes(value, offset);
         
         offset += value.Length;
         

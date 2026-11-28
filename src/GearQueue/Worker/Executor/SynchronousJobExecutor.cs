@@ -13,7 +13,7 @@ internal class SynchronousJobExecutor(IWorkerPipeline workerPipeline, ILoggerFac
 
         try
         {
-            await CallPipeline(workerPipeline, context, metricsCollector);
+            await CallPipeline(workerPipeline, context, metricsCollector).ConfigureAwait(false);
             result = context.Result ?? JobResult.PermanentFailure;
         }
         catch
@@ -28,7 +28,7 @@ internal class SynchronousJobExecutor(IWorkerPipeline workerPipeline, ILoggerFac
         }
 
         // Each job of the batch is reported exactly once
-        await NotifyCallback(context, result);
+        await NotifyCallback(context, result).ConfigureAwait(false);
 
         return null;
     }

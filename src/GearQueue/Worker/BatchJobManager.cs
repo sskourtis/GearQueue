@@ -36,7 +36,7 @@ internal class BatchJobManager(string functionName, HandlerOptions options, IMet
         
         lock (_pendingBatches)
         {
-            (nextTimeout, readyToRunBatches) = FindReadToRunBatches(connectionId, job);
+            (nextTimeout, readyToRunBatches) = FindReadyToRunBatches(connectionId, job);
         }
 
         var jobContexts = readyToRunBatches?.Select(
@@ -67,7 +67,7 @@ internal class BatchJobManager(string functionName, HandlerOptions options, IMet
             : (nextTimeout.Value, jobContexts);
     }
 
-    private (TimeSpan?, List<BatchData>?) FindReadToRunBatches(int connectionId, JobAssign? job)
+    private (TimeSpan?, List<BatchData>?) FindReadyToRunBatches(int connectionId, JobAssign? job)
     {
         List<BatchData>? completedBatches = null;
         TimeSpan? minimumNextTimeout = null; 

@@ -16,7 +16,7 @@ internal class UnscopedHandlerExecutionMiddleware(IServiceProvider serviceProvid
             return;
         }
 
-        var result = await handler.Handle(context);
+        var result = await handler.Handle(context).ConfigureAwait(false);
         context.SetResult(result);
     }
 }

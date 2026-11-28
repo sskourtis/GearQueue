@@ -38,7 +38,7 @@ public class Worker(
         {
             if (!handlerOptions.Type.IsAssignableTo(typeof(IHandler)))
             {
-                throw new ApplicationException($"Handler {handlerOptions.Type.FullName} does not implement IGearQueueHandler");
+                throw new ArgumentException($"Handler {handlerOptions.Type.FullName} for function {function} does not implement {nameof(IHandler)}", nameof(handlers));
             }
 
             if (handlerOptions.Batch is null)
@@ -102,7 +102,7 @@ public class Worker(
                         
                         logger.LogInformation("Using shared job manager for {Host}:{Port} with asynchronous job executor", 
                             serverOptions.Host.Hostname, 
-                            serverOptions.Host.Port);;
+                            serverOptions.Host.Port);
                         break;
                     default:
                         // leave it null and handle it per connection

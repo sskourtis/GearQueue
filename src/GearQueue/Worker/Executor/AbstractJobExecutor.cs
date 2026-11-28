@@ -9,7 +9,7 @@ namespace GearQueue.Worker.Executor;
 
 internal abstract class AbstractJobExecutor(ILoggerFactory? loggerFactory) : IJobExecutor
 {
-    protected readonly ILogger<AbstractJobExecutor>? Logger = loggerFactory?.CreateLogger<SynchronousJobExecutor>();
+    protected readonly ILogger<AbstractJobExecutor>? Logger = loggerFactory?.CreateLogger<AbstractJobExecutor>();
     
     internal abstract Task<JobResult?> Execute(JobContext context, CancellationToken cancellationToken);
     
@@ -28,7 +28,7 @@ internal abstract class AbstractJobExecutor(ILoggerFactory? loggerFactory) : IJo
 
     public async Task WaitAllExecutions()
     {
-        await Task.WhenAll(ActiveJobs.Values.Select(t => t.Task)).ConfigureAwait(false);;
+        await Task.WhenAll(ActiveJobs.Values.Select(t => t.Task)).ConfigureAwait(false);
     }
 
     protected async Task CallPipeline(IWorkerPipeline pipeline, JobContext context, IMetricsCollector? metricsCollector)
@@ -37,7 +37,7 @@ internal abstract class AbstractJobExecutor(ILoggerFactory? loggerFactory) : IJo
         try
         {
             metricsCollector?.JobHandlingStarted(context.FunctionName, context.IsBatch ? context.Batches.Length : 1);
-            await pipeline.InvokeAsync(context);
+            await pipeline.InvokeAsync(context).ConfigureAwait(false);
             
             metricsCollector?.JobsHandled(context.FunctionName, context.Result ?? JobResult.PermanentFailure, stopwatch.Elapsed,
                 context.IsBatch ? context.Batches.Length : 1);

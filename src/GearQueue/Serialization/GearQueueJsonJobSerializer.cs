@@ -1,5 +1,4 @@
-﻿using System.Text;
-using System.Text.Json;
+﻿using System.Text.Json;
 using System.Text.Json.Serialization;
 
 namespace GearQueue.Serialization;
@@ -20,8 +19,7 @@ public class GearQueueJsonJobSerializer(JsonSerializerOptions options) : IGearQu
 
     public byte[] Serialize<T>(T job)
     {
-        var jsonString = JsonSerializer.Serialize(job, options);
-        
-        return Encoding.UTF8.GetBytes(jsonString);
+        // Straight to UTF-8, without an intermediate string
+        return JsonSerializer.SerializeToUtf8Bytes(job, options);
     }
 }

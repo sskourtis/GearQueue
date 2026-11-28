@@ -1,0 +1,4 @@
+# Library code must not capture the caller's synchronization context: an application that blocks on a
+# GearQueue task (sync-over-async) from a UI thread or legacy ASP.NET request would otherwise deadlock.
+[*.cs]
+dotnet_diagnostic.CA2007.severity = warning

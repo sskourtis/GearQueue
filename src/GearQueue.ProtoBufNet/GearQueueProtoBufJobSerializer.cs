@@ -14,8 +14,6 @@ public class GearQueueProtoBufJobSerializer : IGearQueueJobSerializer
         using var memoryStream = new MemoryStream();
         
         Serializer.Serialize(memoryStream, job);
-        memoryStream.Position = 0;
-        
         return memoryStream.ToArray();
     }
 }

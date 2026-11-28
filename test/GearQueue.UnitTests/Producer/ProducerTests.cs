@@ -22,7 +22,7 @@ public class ProducerTests
     private readonly IGearQueueJobSerializer _serializer = Substitute.For<IGearQueueJobSerializer>();
     private readonly IConnectionPoolFactory _connectionPoolFactory = Substitute.For<IConnectionPoolFactory>();
 
-    private GearQueue.Producer.Producer _sut;
+    private GearQueue.Producer.Producer _sut = null!;
 
     private (IConnectionPool First, IConnectionPool Second) SetupSut(ProducerOptions options)
     {

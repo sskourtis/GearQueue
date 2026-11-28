@@ -41,6 +41,9 @@ internal sealed class ServerHealthTracker
         _failureThreshold = failureThreshold;
         _healthCheckInterval = healthCheckInterval;
         _metricsCollector = metricsCollector;
+
+        // Report the initial state, otherwise the health metric only exists after the first transition
+        _metricsCollector?.PoolIsHealthy(_hostOptions.Hostname, _hostOptions.Port);
     }
     
     internal void ReportSuccess()
@@ -72,7 +75,7 @@ internal sealed class ServerHealthTracker
                 {
                     _logger.LogUnhealthyServer(_hostOptions.Hostname, _hostOptions.Port, _failureCount);
                     // Too many failures, mark server as unhealthy
-                    _metricsCollector?.PoolIsUnhealthy(_hostOptions.Hostname, _hostOptions.Port);;
+                    _metricsCollector?.PoolIsUnhealthy(_hostOptions.Hostname, _hostOptions.Port);
                     _state = HealthStatus.Unhealthy;
                 }
             }

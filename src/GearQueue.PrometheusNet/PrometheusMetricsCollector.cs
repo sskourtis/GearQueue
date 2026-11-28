@@ -141,7 +141,9 @@ public class PrometheusMetricsCollector(MetricsOptions options, GearQueueMetrics
             return;
         }
         
-        var labels = FunctionNameWithBatchKeyLabelsCache.GetOrAdd((functionName, key), _ => [functionName, key ?? "-"]);
+        // Real keys only on request: every distinct key is a new series kept forever (see MetricsOptions.BatchKeyLabel)
+        var labelKey = options.BatchKeyLabel ? key ?? "-" : "-";
+        var labels = FunctionNameWithBatchKeyLabelsCache.GetOrAdd((functionName, labelKey), _ => [functionName, labelKey]);
         _metrics.BatchSizeHistogram.WithLabels(labels).Observe(size);
     }
 

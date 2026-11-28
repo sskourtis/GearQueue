@@ -39,6 +39,7 @@
 
     <ItemGroup>
       <ProjectReference Include="..\..\src\GearQueue\GearQueue.csproj" />
+      <ProjectReference Include="..\..\src\GearQueue.PrometheusNet\GearQueue.PrometheusNet.csproj" />
     </ItemGroup>
 
 </Project>

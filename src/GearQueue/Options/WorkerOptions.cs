@@ -21,8 +21,9 @@ public sealed class WorkerOptions
     /// When set to <see cref="ConcurrencyStrategy.AcrossServers"/>, the limit is enforced across all servers combined.
     /// </para>
     /// <para>
-    /// If batching is enabled, you must use <see cref="ConcurrencyStrategy.AcrossServers"/>.
-    /// This ensures batches can be filled using jobs from multiple servers rather than being restricted to a single server.
+    /// If batching is enabled, <see cref="ConcurrencyStrategy.AcrossServers"/> is recommended: it lets batches be filled
+    /// with jobs from every connection and server. With the other strategies batches only fill from a single server or
+    /// connection (a warning is logged at startup).
     /// </para>
     /// </summary>
     public ConcurrencyStrategy ConcurrencyStrategy { get; set; } = ConcurrencyStrategy.AcrossServers;

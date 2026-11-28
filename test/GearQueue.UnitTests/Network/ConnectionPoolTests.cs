@@ -403,6 +403,27 @@ public class ConnectionPoolTests
         Assert.Same(newConnection, result);
     }
     
+    [Fact]
+    public async Task Return_DiscardsConnection_WhenConnectionIsBroken()
+    {
+        // Arrange
+        var brokenConnection = CreateMockConnection(1);
+        var newConnection = CreateMockConnection(2);
+        _connectionFactory.CreateConnection(_loggerFactory, _options.Host).Returns(brokenConnection, newConnection);
+        var pool = CreatePool();
+
+        var result = await pool.Get(TestContext.Current.CancellationToken);
+        brokenConnection.IsBroken.Returns(true);
+
+        // Act
+        pool.Return(result);
+        var next = await pool.Get(TestContext.Current.CancellationToken);
+
+        // Assert
+        brokenConnection.Received(1).Dispose();
+        Assert.Same(newConnection, next);
+    }
+
     private ConnectionPool CreatePool()
     {
         return new ConnectionPool(_options, _loggerFactory, _connectionFactory, _timeProvider);

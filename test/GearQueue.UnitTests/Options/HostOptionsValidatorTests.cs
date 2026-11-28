@@ -166,4 +166,35 @@ public class HostOptionsValidatorTests
         Assert.False(validationResult.IsValid);
         Assert.NotEmpty(validationResult.Errors);
     }
+
+    [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(30)]
+    [Theory]
+    public void Validate_ShouldSucceed_WhenTcpKeepAliveTimeIsZeroOrPositive(int seconds)
+    {
+        // Arrange
+        var options = CreateValidOptions();
+        options.TcpKeepAliveTime = TimeSpan.FromSeconds(seconds);
+
+        // Act
+        var validationResult = _sut.Validate(options);
+
+        // Assert
+        Assert.True(validationResult.IsValid);
+    }
+
+    [Fact]
+    public void Validate_ShouldFail_WhenTcpKeepAliveTimeIsNegative()
+    {
+        // Arrange
+        var options = CreateValidOptions();
+        options.TcpKeepAliveTime = TimeSpan.FromSeconds(-1);
+
+        // Act
+        var validationResult = _sut.Validate(options);
+
+        // Assert
+        Assert.False(validationResult.IsValid);
+    }
 }

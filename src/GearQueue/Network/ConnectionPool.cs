@@ -156,6 +156,10 @@ internal class ConnectionPool : IDisposable, IConnectionPool
         ArgumentNullException.ThrowIfNull(connection);
         ThrowIfDisposed();
 
+        // A broken connection may have a partially sent/received packet or a late response in flight.
+        // Reusing it would hand the next caller someone else's response.
+        hasError = hasError || connection.IsBroken;
+
         if (!_reservedConnections.TryRemove(connection.Id, out var connectionInfo))
         {
             // This connection is not ours. do nothing

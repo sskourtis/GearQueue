@@ -15,9 +15,15 @@ internal class WorkerConnection(
     IJobManager jobManager,
     ILoggerFactory loggerFactory) : IDisposable
 {
+    /// <summary>
+    /// Upper bound of unsolicited packets (NOOP / ERROR) tolerated while waiting for the reply to GRAB_JOB.
+    /// Anything beyond that means the stream is not behaving like a gearman server.
+    /// </summary>
+    private const int MaxSkippedPackets = 100;
+
     private readonly ILogger<IWorker> _logger = loggerFactory.CreateLogger<IWorker>();
     private readonly Connection _connection = new(loggerFactory, options.Host);
-    
+
     internal void RegisterResultCallback()
     {
         jobManager.Executor.RegisterAsyncResultCallback(_connection.Id, async (jobHandle, status) =>
@@ -25,87 +31,137 @@ internal class WorkerConnection(
             await SendResult(jobHandle, status).ConfigureAwait(false);
         });
     }
-    
+
+    /// <summary>
+    /// Consumes jobs until <paramref name="cancellationToken"/> is cancelled. The loop never stops because of
+    /// connection or protocol errors: it reconnects instead. It returns normally on shutdown.
+    /// </summary>
     internal async Task Start(CancellationToken cancellationToken = default)
     {
         await Task.Yield();
-        
-        await Connect(cancellationToken).ConfigureAwait(false);
-        
-        ResponsePacket? outOfOrderResponsePacket = null;
-        
-        while(!cancellationToken.IsCancellationRequested)
+
+        if (!await Connect(cancellationToken).ConfigureAwait(false))
+        {
+            return;
+        }
+
+        JobAssign? pendingJob = null;
+
+        while (!cancellationToken.IsCancellationRequested)
         {
             try
             {
-                // Make sure to first handle any out of order pending response packet
-                var job = outOfOrderResponsePacket?.Type switch
-                {
-                    PacketType.JobAssign => JobAssign.Create(outOfOrderResponsePacket.Value.Data),
-                    PacketType.JobAssignUniq => JobAssign.CreateUniq(outOfOrderResponsePacket.Value.Data),
-                    PacketType.JobAssignAll => JobAssign.CreateAll(outOfOrderResponsePacket.Value.Data),
-                    _ => await CheckForJob(cancellationToken).ConfigureAwait(false),
-                };
+                // A job received out of order after PRE_SLEEP is handled before grabbing a new one
+                var job = pendingJob ?? await CheckForJob(cancellationToken).ConfigureAwait(false);
+                pendingJob = null;
 
-                outOfOrderResponsePacket = null;
-                
                 var executionResult = await jobManager.ArrangeExecution(_connection.Id, job, cancellationToken).ConfigureAwait(false);
-                    
+
                 if (job != null)
                 {
                     if (executionResult.ResultingStatus.HasValue)
                     {
                         // Send the result right away when it completes synchronously
-                        await SendResult(job.JobHandle, executionResult.ResultingStatus.Value).ConfigureAwait(false);   
+                        await SendResult(job.JobHandle, executionResult.ResultingStatus.Value).ConfigureAwait(false);
                     }
-                    
+
                     continue;
                 }
-                
-                if (!options.UsePreSleep || 
-                    // Avoid using presleep if we have to wake up less than 200ms from now.
-                    // This is because the "GetPacket" after presleep is not stable if the cancellation token is extremely short.
-                    // The instability is that we won't read the response packets after presleep in the correct order.
+
+                if (!options.UsePreSleep ||
+                    // Avoid using presleep if we have to wake up less than 200ms from now, there is no benefit
                     (executionResult.MaximumSleepDelay.HasValue && executionResult.MaximumSleepDelay <= TimeSpan.FromMilliseconds(200)))
                 {
-                    await Task.Delay(executionResult.MaximumSleepDelay.HasValue && executionResult.MaximumSleepDelay.Value < options.PollingDelay 
-                            ? executionResult.MaximumSleepDelay.Value 
+                    await Task.Delay(executionResult.MaximumSleepDelay.HasValue && executionResult.MaximumSleepDelay.Value < options.PollingDelay
+                            ? executionResult.MaximumSleepDelay.Value
                             : options.PollingDelay,
                         cancellationToken).ConfigureAwait(false);
                     continue;
                 }
-                
-                await _connection.SendPacket(RequestFactory.PreSleep(), cancellationToken).ConfigureAwait(false);
-                
-                ResponsePacket? noopResponse;
 
-                if (executionResult.MaximumSleepDelay.HasValue)
-                {
-                    using var cancellationTokenSource = new CancellationTokenSource(executionResult.MaximumSleepDelay.Value);
-                    using var linkedCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationTokenSource.Token, cancellationToken);
-
-                    noopResponse = await _connection.GetPacket(linkedCts.Token).ConfigureAwait(false);
-                }
-                else
-                {
-                    noopResponse = await _connection.GetPacket(cancellationToken).ConfigureAwait(false);    
-                }
-
-                if (noopResponse is not null && noopResponse.Value.Type is not PacketType.Noop)
-                {
-                    _logger.LogUnexpectedResponseType(noopResponse?.Type, PacketType.Noop);
-                    
-                    // If we receive a packet out of order after PRE_SLEEP, we need to store it and check if it contains a new job.
-                    // This should never happen under normal conditions. The mechanism is in place mostly for peace of mind. 
-                    outOfOrderResponsePacket = noopResponse;
-                }
+                pendingJob = await Sleep(executionResult.MaximumSleepDelay, cancellationToken).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                break;
             }
             catch (SocketException e)
             {
-                _logger.LogSocketError(options.Host.Hostname, options.Host.Port, e);;
-                // Reconnect to gearman server
-                await Connect(cancellationToken).ConfigureAwait(false);
+                _logger.LogSocketError(options.Host.Hostname, options.Host.Port, e);
+
+                if (!await Connect(cancellationToken).ConfigureAwait(false))
+                {
+                    break;
+                }
             }
+            catch (Exception e) when (e is GearmanProtocolException or OperationCanceledException)
+            {
+                // Missing reply, out of sync stream, or a receive interrupted in the middle of a packet
+                _connection.Invalidate();
+                _logger.LogWorkerConnectionReset(options.Host.Hostname, options.Host.Port, e.Message);
+
+                if (!await Connect(cancellationToken).ConfigureAwait(false))
+                {
+                    break;
+                }
+            }
+            catch (Exception e)
+            {
+                // Anything else is unexpected. Never let it kill the connection loop: back off and start over
+                // on a fresh connection, since the state of the current one is unknown.
+                _connection.Invalidate();
+                _logger.LogWorkerConnectionError(options.Host.Hostname, options.Host.Port, options.ReconnectTimeout, e);
+
+                if (!await Delay(options.ReconnectTimeout, cancellationToken).ConfigureAwait(false) ||
+                    !await Connect(cancellationToken).ConfigureAwait(false))
+                {
+                    break;
+                }
+            }
+        }
+    }
+
+    /// <summary>
+    /// Sends PRE_SLEEP and waits until the server wakes us up with NOOP, the delay elapses or the
+    /// receive timeout elapses. Returns a job if the server unexpectedly sent one while sleeping.
+    /// </summary>
+    private async Task<JobAssign?> Sleep(TimeSpan? maximumSleepDelay, CancellationToken cancellationToken)
+    {
+        await _connection.SendPacket(RequestFactory.PreSleep(), cancellationToken).ConfigureAwait(false);
+
+        ResponsePacket? response;
+
+        if (maximumSleepDelay.HasValue)
+        {
+            using var delayCts = new CancellationTokenSource(maximumSleepDelay.Value);
+            using var linkedCts = CancellationTokenSource.CreateLinkedTokenSource(delayCts.Token, cancellationToken);
+
+            response = await _connection.GetPacket(linkedCts.Token).ConfigureAwait(false);
+        }
+        else
+        {
+            response = await _connection.GetPacket(cancellationToken).ConfigureAwait(false);
+        }
+
+        // null: nothing arrived in time, which is fine (no reply is expected unless a job becomes available)
+        if (response is null)
+        {
+            return null;
+        }
+
+        switch (response.Value.Type)
+        {
+            case PacketType.Noop:
+                return null;
+            case PacketType.Error:
+                LogServerError(response.Value);
+                return null;
+            case PacketType.JobAssign or PacketType.JobAssignUniq or PacketType.JobAssignAll:
+                // Never sent by gearmand without GRAB_JOB, but harmless to handle
+                _logger.LogUnexpectedResponseType(response.Value.Type, PacketType.Noop);
+                return ParseJob(response.Value);
+            default:
+                throw new GearmanProtocolException($"Unexpected {response.Value.Type} packet while sleeping");
         }
     }
 
@@ -130,9 +186,13 @@ internal class WorkerConnection(
         }
     }
 
-    private async Task Connect(CancellationToken cancellationToken)
+    /// <summary>
+    /// Connects and registers the functions, retrying until it succeeds.
+    /// Returns false when cancellation was requested.
+    /// </summary>
+    private async Task<bool> Connect(CancellationToken cancellationToken)
     {
-        while (true)
+        while (!cancellationToken.IsCancellationRequested)
         {
             try
             {
@@ -140,43 +200,95 @@ internal class WorkerConnection(
 
                 foreach (var function in functions)
                 {
-                    await _connection.SendPacket(RequestFactory.CanDo(function), cancellationToken).ConfigureAwait(false);    
+                    await _connection.SendPacket(RequestFactory.CanDo(function), cancellationToken).ConfigureAwait(false);
                 }
 
-                break;
+                return true;
             }
-            catch (SocketException e)
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
             {
-                _logger.LogSocketError(_connection.Options.Hostname,
-                    _connection.Options.Port, 
+                return false;
+            }
+            catch (Exception e)
+            {
+                _logger.LogWorkerConnectFailure(_connection.Options.Hostname,
+                    _connection.Options.Port,
                     options.ReconnectTimeout,
                     e);
-                await Task.Delay(options.ReconnectTimeout, cancellationToken).ConfigureAwait(false);
+
+                if (!await Delay(options.ReconnectTimeout, cancellationToken).ConfigureAwait(false))
+                {
+                    return false;
+                }
             }
         }
+
+        return false;
     }
 
+    /// <summary>
+    /// Sends GRAB_JOB and waits for its reply (JOB_ASSIGN* or NO_JOB). Unsolicited packets that can legitimately
+    /// arrive in between (NOOP after a wake-up, ERROR for a result of a job that is no longer known to the server)
+    /// are skipped so request and reply stay paired.
+    /// </summary>
+    /// <exception cref="GearmanProtocolException">No reply in time or an unexpected packet: the connection must be reset.</exception>
     private async Task<JobAssign?> CheckForJob(CancellationToken cancellationToken = default)
     {
         await _connection.SendPacket(jobManager.GrabJobPacket, cancellationToken).ConfigureAwait(false);
-			
-        var response = await _connection.GetPacket(cancellationToken).ConfigureAwait(false);
 
-        if (response is null)
+        for (var skipped = 0; skipped <= MaxSkippedPackets; skipped++)
         {
-            return null;
+            var response = await _connection.GetPacket(cancellationToken).ConfigureAwait(false);
+
+            if (response is null)
+            {
+                // The reply may still arrive later and would then be read as the reply to another request
+                throw new GearmanProtocolException($"No reply to GRAB_JOB within {options.Host.ReceiveTimeout}");
+            }
+
+            switch (response.Value.Type)
+            {
+                case PacketType.JobAssign or PacketType.JobAssignUniq or PacketType.JobAssignAll:
+                    return ParseJob(response.Value);
+                case PacketType.NoJob:
+                    return null;
+                case PacketType.Noop:
+                    continue;
+                case PacketType.Error:
+                    LogServerError(response.Value);
+                    continue;
+                default:
+                    throw new GearmanProtocolException($"Unexpected {response.Value.Type} packet in reply to GRAB_JOB");
+            }
         }
 
-        switch (response.Value.Type)
+        throw new GearmanProtocolException("Too many unsolicited packets while waiting for the reply to GRAB_JOB");
+    }
+
+    private static JobAssign ParseJob(ResponsePacket packet) => packet.Type switch
+    {
+        PacketType.JobAssign => JobAssign.Create(packet.Data),
+        PacketType.JobAssignUniq => JobAssign.CreateUniq(packet.Data),
+        PacketType.JobAssignAll => JobAssign.CreateAll(packet.Data),
+        _ => throw new ArgumentOutOfRangeException(nameof(packet), packet.Type, "Not a job assignment"),
+    };
+
+    private void LogServerError(ResponsePacket packet)
+    {
+        var error = Error.Create(packet.Data);
+        _logger.LogServerError(options.Host.Hostname, options.Host.Port, error.ErrorCode, error.ErrorText);
+    }
+
+    private static async Task<bool> Delay(TimeSpan delay, CancellationToken cancellationToken)
+    {
+        try
         {
-            case PacketType.JobAssign:
-                return JobAssign.Create(response.Value.Data);
-            case PacketType.JobAssignUniq:
-                return JobAssign.CreateUniq(response.Value.Data);
-            case PacketType.JobAssignAll:
-                return JobAssign.CreateAll(response.Value.Data);
-            default:
-                return null;
+            await Task.Delay(delay, cancellationToken).ConfigureAwait(false);
+            return true;
+        }
+        catch (OperationCanceledException)
+        {
+            return false;
         }
     }
 
@@ -185,3 +297,9 @@ internal class WorkerConnection(
         _connection.Dispose();
     }
 }
+
+/// <summary>
+/// The server did not behave as the protocol requires (missing reply, unexpected packet).
+/// The connection is out of sync and must be reset.
+/// </summary>
+internal sealed class GearmanProtocolException(string message) : Exception(message);

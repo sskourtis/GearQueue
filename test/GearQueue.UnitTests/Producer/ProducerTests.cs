@@ -512,4 +512,136 @@ public class ProducerTests
         firstPool.Received(1).Return(firstConnection, true);
         secondPool.Received(1).Return(secondConnection, false);
     }
+
+    private static ProducerOptions SinglePool() => new()
+    {
+        DistributionStrategy = DistributionStrategy.RoundRobin,
+        ConnectionPools = [new ConnectionPoolOptions { Host = new HostOptions { Hostname = "localhost", }, }]
+    };
+
+    private static ProducerOptions TwoPools() => new()
+    {
+        DistributionStrategy = DistributionStrategy.PrimaryWithFailover,
+        ConnectionPools =
+        [
+            new ConnectionPoolOptions { Host = new HostOptions { Hostname = "first", }, },
+            new ConnectionPoolOptions { Host = new HostOptions { Hostname = "second", }, }
+        ]
+    };
+
+    [Fact]
+    public async Task Produce_ReturnsFalseAndDiscardsConnection_WhenNoReplyArrivesInTime()
+    {
+        // Arrange
+        var (pool, _) = SetupSut(SinglePool());
+        var connection = SetupPool(pool, PacketType.JobCreated);
+        connection.GetPacket(Arg.Any<CancellationToken>(), Arg.Any<bool>()).Returns((ResponsePacket?)null);
+
+        // Act
+        var result = await _sut.Produce(_functionName, _data, CancellationToken.None);
+
+        // Assert: the late reply must never be read by the next caller of this connection
+        Assert.False(result);
+        connection.Received(1).Invalidate();
+        pool.Received(1).Return(connection, true);
+    }
+
+    [Fact]
+    public async Task Produce_ReturnsFalseAndDiscardsConnection_WhenReplyIsNotASubmissionReply()
+    {
+        // Arrange
+        var (pool, _) = SetupSut(SinglePool());
+        var connection = SetupPool(pool, PacketType.NoJob);
+
+        // Act
+        var result = await _sut.Produce(_functionName, _data, CancellationToken.None);
+
+        // Assert
+        Assert.False(result);
+        connection.Received(1).Invalidate();
+        pool.Received(1).Return(connection, true);
+    }
+
+    [Fact]
+    public async Task Produce_ReturnsFalseAndKeepsConnection_WhenServerRejectsTheJob()
+    {
+        // Arrange
+        var (pool, _) = SetupSut(SinglePool());
+        var connection = SetupPool(pool, PacketType.JobCreated);
+        connection.GetPacket(Arg.Any<CancellationToken>(), Arg.Any<bool>()).Returns(new ResponsePacket
+        {
+            Type = PacketType.Error,
+            Data = System.Text.Encoding.UTF8.GetBytes("ARGUMENT_TOO_LARGE\0Unique value too large"),
+        });
+
+        // Act
+        var result = await _sut.Produce(_functionName, _data, CancellationToken.None);
+
+        // Assert
+        Assert.False(result);
+        connection.DidNotReceive().Invalidate();
+        pool.Received(1).Return(connection, false);
+    }
+
+    [Fact]
+    public async Task Produce_ReturnsFalse_WhenPoolIsExhausted()
+    {
+        // Arrange
+        var (pool, _) = SetupSut(SinglePool());
+        pool.ShouldTryConnection().Returns(true);
+        pool.Get(Arg.Any<CancellationToken>())
+            .Throws(new ConnectionPoolExhaustedException(new HostOptions { Hostname = "localhost" }, 1, TimeSpan.Zero));
+
+        // Act
+        var result = await _sut.Produce(_functionName, _data, CancellationToken.None);
+
+        // Assert
+        Assert.False(result);
+    }
+
+    [Fact]
+    public async Task Produce_FailsOver_WhenFirstPoolIsExhausted()
+    {
+        // Arrange
+        var (firstPool, secondPool) = SetupSut(TwoPools());
+        firstPool.ShouldTryConnection().Returns(true);
+        firstPool.Get(Arg.Any<CancellationToken>())
+            .Throws(new ConnectionPoolExhaustedException(new HostOptions { Hostname = "first" }, 1, TimeSpan.Zero));
+        var secondConnection = SetupPool(secondPool, PacketType.JobCreated);
+
+        // Act
+        var result = await _sut.Produce(_functionName, _data, CancellationToken.None);
+
+        // Assert
+        Assert.True(result);
+        secondPool.Received(1).Return(secondConnection, false);
+    }
+
+    [Fact]
+    public async Task Produce_Throws_AndDiscardsConnection_WhenCallerCancelsDuringSubmission()
+    {
+        // Arrange
+        var (pool, _) = SetupSut(SinglePool());
+        var connection = SetupPool(pool, PacketType.JobCreated);
+        connection.SendPacket(Arg.Any<RequestPacket>(), Arg.Any<CancellationToken>())
+            .Throws(new OperationCanceledException());
+
+        // Act & Assert
+        await Assert.ThrowsAsync<OperationCanceledException>(() =>
+            _sut.Produce(_functionName, _data, CancellationToken.None));
+        pool.Received(1).Return(connection, true);
+    }
+
+    [Fact]
+    public async Task Produce_Throws_WhenTokenIsAlreadyCancelled_WithMultiplePools()
+    {
+        // Arrange
+        var (firstPool, secondPool) = SetupSut(TwoPools());
+        SetupPool(firstPool, PacketType.JobCreated);
+        SetupPool(secondPool, PacketType.JobCreated);
+
+        // Act & Assert
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            _sut.Produce(_functionName, _data, new CancellationToken(true)));
+    }
 }

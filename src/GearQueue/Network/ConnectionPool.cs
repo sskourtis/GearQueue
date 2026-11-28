@@ -71,7 +71,7 @@ internal class ConnectionPool : IDisposable, IConnectionPool
     /// </summary>
     /// <param name="cancellationToken">Token to cancel the operation.</param>
     /// <returns>A connection to the configured host.</returns>
-    /// <exception cref="Exception">Thrown when the connection pool is full and busy</exception>
+    /// <exception cref="ConnectionPoolExhaustedException">Thrown when no connection became available within <see cref="ConnectionPoolOptions.NewConnectionTimeout"/></exception>
     /// <exception cref="ObjectDisposedException">Thrown when the pool has been disposed.</exception>
     /// <exception cref="OperationCanceledException">Thrown when cancellation is requested</exception>
     public async Task<IConnection> Get(CancellationToken cancellationToken = default)
@@ -84,19 +84,19 @@ internal class ConnectionPool : IDisposable, IConnectionPool
                 .WaitAsync(_options.NewConnectionTimeout, cancellationToken)
                 .ConfigureAwait(false))
         {
-            // TODO use custom exception?
-            throw new Exception("Connection pool is full and busy, no free connection could be retrieved in reasonable time");
+            throw new ConnectionPoolExhaustedException(_options.Host, _options.MaxConnections, _options.NewConnectionTimeout);
         }
 
-        cancellationToken.ThrowIfCancellationRequested();
-
+        // From here on the permit must be released on every failure path
         try
         {
             var now = _timeProvider.Now;
 
             while (_freeConnections.TryDequeue(out var connectionInfo))
             {
-                if ((now - connectionInfo.CreatedAt) > _options.ConnectionMaxAge)
+                // Too old, or broken while idle: closed by the server (e.g. after a restart) or carrying
+                // unexpected data. Either way it would fail or desync the next request.
+                if ((now - connectionInfo.CreatedAt) > _options.ConnectionMaxAge || connectionInfo.Connection.IsBroken)
                 {
                     _metricsCollector?.PoolConnectionDiscarded(_options.Host.Hostname, _options.Host.Port);
                     connectionInfo.Connection.Dispose();
@@ -104,11 +104,17 @@ internal class ConnectionPool : IDisposable, IConnectionPool
                 }
 
                 _reservedConnections.TryAdd(connectionInfo.Connection.Id, connectionInfo);
-                _metricsCollector?.PoolConnectionReused(_options.Host.Hostname, _options.Host.Port, stopwatch.Elapsed);;
+                _metricsCollector?.PoolConnectionReused(_options.Host.Hostname, _options.Host.Port, stopwatch.Elapsed);
                 return connectionInfo.Connection;
             }
 
             return await CreateNew(cancellationToken, stopwatch).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            // The caller gave up: says nothing about the server's health
+            _connectionsInUseSemaphore.Release();
+            throw;
         }
         catch
         {
@@ -154,7 +160,13 @@ internal class ConnectionPool : IDisposable, IConnectionPool
     public void Return(IConnection connection, bool hasError = false)
     {
         ArgumentNullException.ThrowIfNull(connection);
-        ThrowIfDisposed();
+
+        if (_disposed)
+        {
+            // The pool was disposed while the connection was in use (shutdown): just close it
+            try { connection.Dispose(); } catch { /* Ignore */ }
+            return;
+        }
 
         // A broken connection may have a partially sent/received packet or a late response in flight.
         // Reusing it would hand the next caller someone else's response.
@@ -237,8 +249,9 @@ internal class ConnectionPool : IDisposable, IConnectionPool
             return;
         
         _disposed = true;
-        
-        _connectionsInUseSemaphore.Dispose();
+
+        // The semaphore is intentionally not disposed: connections still in use are returned after disposal
+        // and must be able to release their permit without throwing.
             
         while (_freeConnections.TryDequeue(out var connectionInfo))
         {
@@ -269,3 +282,9 @@ internal class ConnectionPool : IDisposable, IConnectionPool
         public DateTimeOffset CreatedAt { get; init; }
     }
 }
+
+/// <summary>
+/// All connections of a pool were in use for longer than <see cref="ConnectionPoolOptions.NewConnectionTimeout"/>.
+/// </summary>
+internal sealed class ConnectionPoolExhaustedException(HostOptions host, int maxConnections, TimeSpan timeout)
+    : Exception($"All {maxConnections} connections to {host.Hostname}:{host.Port} were busy for {timeout}");

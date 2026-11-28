@@ -17,7 +17,8 @@ internal interface IConnection
 
     /// <summary>
     /// True when the connection can no longer be trusted: the protocol stream may be out of sync
-    /// (partial packet sent or received, malformed packet, missing response) or the socket failed.
+    /// (partial packet sent or received, malformed packet, missing response), the socket failed, or - while
+    /// no request is in flight - the server closed the connection or sent unsolicited data.
     /// A broken connection must be discarded, never reused.
     /// </summary>
     bool IsBroken { get; }
@@ -76,7 +77,30 @@ internal class Connection : IDisposable, IConnection
 
     internal HostOptions Options => _options;
 
-    public bool IsBroken => _broken || _disposed;
+    public bool IsBroken => _broken || _disposed || HasUnexpectedInput();
+
+    /// <summary>
+    /// Only meaningful while no request is in flight (e.g. for an idle pooled connection): a readable socket then
+    /// means the server closed the connection (end of stream) or sent bytes nobody asked for.
+    /// </summary>
+    private bool HasUnexpectedInput()
+    {
+        var socket = _socket;
+
+        if (socket is null)
+        {
+            return false;
+        }
+
+        try
+        {
+            return socket.Poll(0, SelectMode.SelectRead);
+        }
+        catch (Exception e) when (e is SocketException or ObjectDisposedException)
+        {
+            return true;
+        }
+    }
 
     public Connection(ILoggerFactory loggerFactory, HostOptions options)
     {

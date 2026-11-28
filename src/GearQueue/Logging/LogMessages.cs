@@ -166,4 +166,33 @@ internal static partial class LogMessages
         this ILogger logger,
         string jobHandle,
         Exception exception);
+
+    [LoggerMessage(
+        Message = "No reply from gearman server {Host} and {Port} to job submission within {Timeout}",
+        Level = LogLevel.Error)]
+    internal static partial void LogSubmitTimeout(
+        this ILogger logger,
+        string host,
+        int port,
+        TimeSpan timeout);
+
+    [LoggerMessage(
+        Message = "Gearman server {Host} and {Port} rejected job for {Function} with {ErrorCode}: {ErrorText}",
+        Level = LogLevel.Error)]
+    internal static partial void LogSubmitRejected(
+        this ILogger logger,
+        string host,
+        int port,
+        string function,
+        string errorCode,
+        string errorText);
+
+    [LoggerMessage(
+        Message = "Connection pool for gearman server {Host} and {Port} is exhausted: {Reason}",
+        Level = LogLevel.Warning)]
+    internal static partial void LogPoolExhausted(
+        this ILogger logger,
+        string host,
+        int port,
+        string reason);
 }

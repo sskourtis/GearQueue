@@ -46,4 +46,19 @@ public class ServerRestartTests : IAsyncLifetime
             TimeSpan.FromSeconds(20));
         Assert.Contains(sink.Jobs, j => j.Text == "after");
     }
+
+    [Fact]
+    public async Task Producer_SubmitsOnTheFirstAttempt_AfterServerRestart()
+    {
+        var function = TestNames.Function();
+        using var producer = TestProducers.Create(_gearmand.ConnectionString);
+
+        // Leaves an idle connection in the pool
+        Assert.True(await producer.ProduceText(function, "before"));
+
+        await _gearmand.RestartServerAsync();
+
+        // The pooled connection was closed by the old server process and must not be used
+        Assert.True(await producer.ProduceText(function, "after"));
+    }
 }

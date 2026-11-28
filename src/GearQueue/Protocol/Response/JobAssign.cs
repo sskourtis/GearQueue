@@ -8,7 +8,7 @@ internal class JobAssign
     public required string JobHandle { get; init; }
     public required string FunctionName { get; init; }
     
-    public string? CorrelationId { get; init; }
+    public string? UniqueId { get; init; }
     
     public string? BatchKey { get; init; }
     
@@ -44,13 +44,13 @@ internal class JobAssign
         var functionName = span.GetNextStringAndIterate();
         var uniqueId = span.GetNextStringAndIterate();
 
-        var (correlationId, batchKey) = UniqueId.Decode(uniqueId);
+        var (uniqueIdPart, batchKey) = Protocol.UniqueId.Decode(uniqueId);
 
         return new JobAssign(packetData, packetData.Length - span.Length)
         {
             JobHandle = jobHandle,
             FunctionName = functionName,
-            CorrelationId = correlationId,
+            UniqueId = uniqueIdPart,
             BatchKey = batchKey,
         };
     }
@@ -64,13 +64,13 @@ internal class JobAssign
         var uniqueId = span.GetNextStringAndIterate();
         var reducer = span.GetNextStringAndIterate();
 
-        var (correlationId, batchKey) = UniqueId.Decode(uniqueId);
+        var (uniqueIdPart, batchKey) = Protocol.UniqueId.Decode(uniqueId);
 
         return new JobAssign(packetData, packetData.Length - span.Length)
         {
             JobHandle = jobHandle,
             FunctionName = functionName,
-            CorrelationId = correlationId,
+            UniqueId = uniqueIdPart,
             BatchKey = batchKey,
             Reducer = reducer,
         };

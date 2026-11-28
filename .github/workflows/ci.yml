@@ -1,12 +1,12 @@
 name: CI
 
-# Builds and tests on every push to master and every pull request, across
-# all supported target frameworks. No publishing happens here.
+# Builds and tests on every push to master and every pull request (whatever
+# its base branch, so stacked pull requests are checked too), across all
+# supported target frameworks. No publishing happens here.
 on:
   push:
     branches: [master]
   pull_request:
-    branches: [master]
 
 # Cancel superseded runs for the same branch/PR to save CI minutes.
 concurrency:

@@ -31,10 +31,15 @@ public class JobContext
     
     public bool IsBatch => _batchContexts != null;
     
+    /// <summary>
+    /// Deserializes the job data with the handler's serializer (System.Text.Json when none was configured).
+    /// </summary>
     public T ToJob<T>() 
     {
-        return _serializer!.Deserialize<T>(Data);
+        return (_serializer ?? DefaultSerializer).Deserialize<T>(Data);
     }
+
+    private static readonly IGearQueueJobSerializer DefaultSerializer = new GearQueueJsonJobSerializer();
 
     internal JobContext(JobAssign jobAssign, IGearQueueJobSerializer? serializer, int? connectionId, CancellationToken cancellationToken)
     {;

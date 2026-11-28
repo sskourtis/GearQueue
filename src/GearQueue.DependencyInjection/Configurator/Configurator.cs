@@ -18,7 +18,8 @@ namespace GearQueue.DependencyInjection.Configurator;
 
 public class Configurator
 {
-    private IGearQueueJobSerializer? _defaultSerializer;
+    // Used by producers and handlers registered without their own serializer, unless SetDefaultSerializer is called
+    private IGearQueueJobSerializer _defaultSerializer = new GearQueueJsonJobSerializer();
     private readonly IServiceCollection _services;
 
     private Action<ProducerOptions>? _defaultProducerOptions;
@@ -164,13 +165,14 @@ public class Configurator
             return instance;
         };
 
+        _services.TryAddSingleton<IProducerFactory, ProducerFactory>();
+
         if (registration.Name == "default")
         {
             _services.AddSingleton<IProducer>(creator);    
         }
         else
         {
-            _services.TryAddSingleton<IProducerFactory, ProducerFactory>();
             _services.AddSingleton<INamedProducer>(creator);
         }
     }
@@ -203,7 +205,7 @@ public class Configurator
     {
         _services.TryAddSingleton<IProducer<TJob>>(
             s => new Producer<TJob>(functionName,
-                (serializer ?? _defaultSerializer)!,
+                serializer ?? _defaultSerializer,
                 s.GetRequiredService<IProducer>()));
     }
     
@@ -215,7 +217,7 @@ public class Configurator
                 var producerFactory = s.GetRequiredService<IProducerFactory>();
                 
                 return new Producer<TJob>(functionName,
-                    (serializer ?? _defaultSerializer)!,
+                    serializer ?? _defaultSerializer,
                     producerFactory.GetRequired(producerName));
             });
     }

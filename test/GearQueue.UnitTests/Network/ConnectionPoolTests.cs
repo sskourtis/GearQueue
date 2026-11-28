@@ -266,9 +266,12 @@ public class ConnectionPoolTests
             connection.Received(1).Dispose();
         }
         
-        // Should throw ObjectDisposedException after disposal
+        // Getting a connection after disposal throws
         await Assert.ThrowsAsync<ObjectDisposedException>(() => pool.Get(TestContext.Current.CancellationToken));
-        Assert.Throws<ObjectDisposedException>(() => pool.Return(conn2));
+
+        // Returning a connection that was in use during disposal just closes it (no exception during shutdown)
+        pool.Return(conn2);
+        conn2.Received(2).Dispose();
     }
     
     [Fact]
@@ -422,6 +425,93 @@ public class ConnectionPoolTests
         // Assert
         brokenConnection.Received(1).Dispose();
         Assert.Same(newConnection, next);
+    }
+
+    [Fact]
+    public async Task Get_DiscardsIdleConnection_WhenItBrokeWhileIdle()
+    {
+        // Arrange
+        var idleConnection = CreateMockConnection(1);
+        var newConnection = CreateMockConnection(2);
+        _connectionFactory.CreateConnection(_loggerFactory, _options.Host).Returns(idleConnection, newConnection);
+        var pool = CreatePool();
+
+        pool.Return(await pool.Get(TestContext.Current.CancellationToken));
+
+        // e.g. the server restarted and closed the connection
+        idleConnection.IsBroken.Returns(true);
+
+        // Act
+        var result = await pool.Get(TestContext.Current.CancellationToken);
+
+        // Assert
+        Assert.Same(newConnection, result);
+        idleConnection.Received(1).Dispose();
+    }
+
+    [Fact]
+    public async Task Get_ThrowsPoolExhausted_WhenNoConnectionBecomesAvailable()
+    {
+        // Arrange
+        _options.MaxConnections = 1;
+        _options.NewConnectionTimeout = TimeSpan.FromMilliseconds(50);
+        var onlyConnection = CreateMockConnection(1);
+        _connectionFactory.CreateConnection(_loggerFactory, _options.Host).Returns(onlyConnection);
+        var pool = CreatePool();
+        await pool.Get(TestContext.Current.CancellationToken);
+
+        // Act & Assert
+        await Assert.ThrowsAsync<ConnectionPoolExhaustedException>(() => pool.Get(TestContext.Current.CancellationToken));
+    }
+
+    [Fact]
+    public async Task Get_DoesNotReportFailure_WhenCallerCancelsWhileConnecting()
+    {
+        // Arrange
+        using var cts = new CancellationTokenSource();
+        _connectionFactory.CreateConnection(_loggerFactory, _options.Host).Returns(_ =>
+        {
+            var connection = CreateMockConnection(Random.Shared.Next());
+            connection.Connect(Arg.Any<CancellationToken>()).Returns(_ =>
+            {
+                cts.Cancel();
+                return Task.FromCanceled(cts.Token);
+            });
+            return connection;
+        });
+        var pool = CreatePool();
+
+        // Act: more cancellations than the health error threshold
+        for (var i = 0; i < _options.HealthErrorThreshold + 2; i++)
+        {
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => pool.Get(cts.Token));
+        }
+
+        // Assert
+        Assert.True(pool.IsHealthy);
+    }
+
+    [Fact]
+    public async Task Get_ReleasesThePermit_WhenCallerCancelsWhileConnecting()
+    {
+        // Arrange
+        _options.MaxConnections = 1;
+        _options.NewConnectionTimeout = TimeSpan.FromMilliseconds(100);
+        using var cts = new CancellationTokenSource();
+        var cancelling = CreateMockConnection(1);
+        cancelling.Connect(Arg.Any<CancellationToken>()).Returns(_ =>
+        {
+            cts.Cancel();
+            return Task.FromCanceled(cts.Token);
+        });
+        var next = CreateMockConnection(2);
+        _connectionFactory.CreateConnection(_loggerFactory, _options.Host).Returns(cancelling, next);
+        var pool = CreatePool();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => pool.Get(cts.Token));
+
+        // Act & Assert: the single permit is available again
+        Assert.Same(next, await pool.Get(TestContext.Current.CancellationToken));
     }
 
     private ConnectionPool CreatePool()

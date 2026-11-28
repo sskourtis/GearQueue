@@ -5,6 +5,7 @@ using GearQueue.Network;
 using GearQueue.Options;
 using GearQueue.Protocol;
 using GearQueue.Protocol.Request;
+using GearQueue.Protocol.Response;
 using GearQueue.Serialization;
 using Microsoft.Extensions.Logging;
 using TimeProvider = GearQueue.Utils.TimeProvider;
@@ -158,11 +159,8 @@ public class Producer : IDisposable, INamedProducer
          */
         for (var i = serverIndex; i < _connectionPools.Length + serverIndex; i++)
         {
-            if (cancellationToken.IsCancellationRequested)
-            {
-                return false;
-            }
-            
+            cancellationToken.ThrowIfCancellationRequested();
+
             var adjustedIndex = i >= _connectionPools.Length ? i - _connectionPools.Length : i;
 
             if (!_connectionPools[adjustedIndex].ShouldTryConnection())
@@ -205,74 +203,100 @@ public class Producer : IDisposable, INamedProducer
         }
     }
     
+    /// <summary>
+    /// Submits the job to one server. Returns false for every server-side or connection failure (so the caller can
+    /// fail over to another server); throws only for caller cancellation and programming errors.
+    /// </summary>
     private async Task<bool> Produce(int serverIndex, 
         string functionName, 
         byte[] data,
         JobOptions options,
         CancellationToken cancellationToken = default)
     {
+        var pool = _connectionPools[serverIndex];
+        var host = _options.ConnectionPools[serverIndex].Host;
+
+        // Built before touching the network: invalid arguments are the caller's error and must throw
+        var requestPacket = CreateSubmitRequest(functionName, data, options);
+
         IConnection? connection = null;
+        var hasError = false;
+
         try
         {
-            connection = await _connectionPools[serverIndex].Get(cancellationToken).ConfigureAwait(false);
+            connection = await pool.Get(cancellationToken).ConfigureAwait(false);
 
-            
-            RequestPacket requestPacket;
-            
-            if (options.CorrelationId is not null || options.BatchKey is not null)
-            {
-                requestPacket = RequestFactory.SubmitJob(functionName,
-                    UniqueId.Create(options.CorrelationId ?? Guid.NewGuid().ToString("N"), options.BatchKey), data, options.Priority);
-            }
-            else
-            {
-                requestPacket = RequestFactory.SubmitJob(functionName, Guid.NewGuid().ToString("N"), data, options.Priority);
-            }
-            
-            await connection.SendPacket(requestPacket,
-                cancellationToken)
-                .ConfigureAwait(false);
+            await connection.SendPacket(requestPacket, cancellationToken).ConfigureAwait(false);
 
-            var response = await connection.GetPacket(cancellationToken, true).ConfigureAwait(false);
-            
-            _connectionPools[serverIndex].Return(connection);
+            var response = await connection.GetPacket(cancellationToken).ConfigureAwait(false);
 
-            if (response is null || response.Value.Type != PacketType.JobCreated)
+            if (response is null)
             {
+                // No reply in time. It may still arrive, and must not be read as the reply to the next request
+                // sent over this connection.
+                connection.Invalidate();
+                hasError = true;
+                _logger.LogSubmitTimeout(host.Hostname, host.Port, host.ReceiveTimeout);
                 _metricsCollector?.JobSubmitErrored(functionName);
-                _logger.LogUnexpectedResponseType(response?.Type, PacketType.JobCreated);
                 return false;
             }
-            
-            _metricsCollector?.JobSubmitted(functionName);
-            
-            return response.Value.Type == PacketType.JobCreated;
+
+            switch (response.Value.Type)
+            {
+                case PacketType.JobCreated:
+                    _metricsCollector?.JobSubmitted(functionName);
+                    return true;
+                case PacketType.Error:
+                    // A complete reply: the connection is still in sync and the server is healthy
+                    var error = Error.Create(response.Value.Data);
+                    _logger.LogSubmitRejected(host.Hostname, host.Port, functionName, error.ErrorCode, error.ErrorText);
+                    _metricsCollector?.JobSubmitErrored(functionName);
+                    return false;
+                default:
+                    // Not a reply to a submission: the stream is out of sync
+                    connection.Invalidate();
+                    hasError = true;
+                    _logger.LogUnexpectedResponseType(response.Value.Type, PacketType.JobCreated);
+                    _metricsCollector?.JobSubmitErrored(functionName);
+                    return false;
+            }
         }
         catch (SocketException e)
         {
-            var serverInfo = _options.ConnectionPools[serverIndex].Host;
-            _logger.LogSocketError(serverInfo.Hostname, serverInfo.Port, e);
-
-            if (connection is not null)
-            {
-                _connectionPools[serverIndex].Return(connection, true);
-            }
-            
+            hasError = true;
+            _logger.LogSocketError(host.Hostname, host.Port, e);
             _metricsCollector?.JobSubmitErrored(functionName);
-            
+            return false;
+        }
+        catch (ConnectionPoolExhaustedException e)
+        {
+            _logger.LogPoolExhausted(host.Hostname, host.Port, e.Message);
+            _metricsCollector?.JobSubmitErrored(functionName);
             return false;
         }
         catch
         {
-            if (connection is not null)
-            {
-                _connectionPools[serverIndex].Return(connection);
-            }
-            
+            // Caller cancellation or an unexpected error. The connection may hold a partially sent request.
+            hasError = true;
             _metricsCollector?.JobSubmitErrored(functionName);
-
             throw;
         }
+        finally
+        {
+            if (connection is not null)
+            {
+                pool.Return(connection, hasError);
+            }
+        }
+    }
+
+    private static RequestPacket CreateSubmitRequest(string functionName, byte[] data, JobOptions options)
+    {
+        var uniqueId = options.CorrelationId is not null || options.BatchKey is not null
+            ? UniqueId.Create(options.CorrelationId ?? Guid.NewGuid().ToString("N"), options.BatchKey)
+            : Guid.NewGuid().ToString("N");
+
+        return RequestFactory.SubmitJob(functionName, uniqueId, data, options.Priority);
     }
 
     public void Dispose()

@@ -175,10 +175,10 @@ public class Producer : IDisposable, INamedProducer
 
             if (await Produce(adjustedIndex, functionName, data, options, cancellationToken).ConfigureAwait(false))
             {
-                if (_options.DistributionStrategy == DistributionStrategy.PrimaryWithFailover)
+                if (_options.DistributionStrategy == DistributionStrategy.PrimaryWithFailover &&
+                    Interlocked.Exchange(ref _distributionStrategyCounter, adjustedIndex) != adjustedIndex)
                 {
-                    Interlocked.Exchange(ref _distributionStrategyCounter, adjustedIndex);
-                    
+                    // Only when the primary actually changes, not on every successful submission
                     var serverInfo = _options.ConnectionPools[adjustedIndex].Host;
                     
                     _logger.LogNewPrimaryServer(serverInfo.Hostname, serverInfo.Port);
@@ -196,9 +196,11 @@ public class Producer : IDisposable, INamedProducer
         switch (_options.DistributionStrategy)
         {
             case DistributionStrategy.RoundRobin:
-                var next = Interlocked.Increment(ref _distributionStrategyCounter);
+                // The counter wraps around to negative values after int.MaxValue submissions: compute the
+                // index on the unsigned value so it always stays within bounds.
+                var next = (uint)Interlocked.Increment(ref _distributionStrategyCounter);
                 
-                return next % _connectionPools.Length;
+                return (int)(next % (uint)_connectionPools.Length);
             case DistributionStrategy.PrimaryWithFailover:
                 return Volatile.Read(ref _distributionStrategyCounter);
             case DistributionStrategy.Random:

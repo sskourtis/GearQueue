@@ -14,14 +14,14 @@ internal static partial class LogMessages
         Exception exception);
     
     [LoggerMessage(
-        Message = "Couldn't not find handler type for {Function}",
+        Message = "Could not find handler type for {Function}",
         Level = LogLevel.Error)]
     internal static partial void LogMissingHandlerType(
         this ILogger logger,
         string function);
     
     [LoggerMessage(
-        Message = "Couldn't not activate handler {Type} for {Function}",
+        Message = "Could not activate handler {Type} for {Function}",
         Level = LogLevel.Error)]
     internal static partial void LogHandlerTypeCreationFailure(
         this ILogger logger,

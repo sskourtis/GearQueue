@@ -69,6 +69,7 @@ public class Producer : IDisposable, INamedProducer
     private static readonly JobOptions DefaultOptions = new();
     
     private bool _disposed;
+    private readonly object _disposeLock = new();
     private readonly ILogger _logger;
     private readonly ProducerOptions _options;
     private readonly IConnectionPool[] _connectionPools;
@@ -81,37 +82,24 @@ public class Producer : IDisposable, INamedProducer
     public required string Name { get; init; }
 
     public Producer(ProducerOptions options, ILoggerFactory loggerFactory, IMetricsCollector? metricsCollector = null)
+        : this(options, (IGearQueueJobSerializer?)null, loggerFactory, metricsCollector)
     {
-        _logger = loggerFactory.CreateLogger<Producer>();
-        _options = options;
-        _metricsCollector = metricsCollector;
-        _connectionPools = options.ConnectionPools
-            .Select(x => new ConnectionPool(x, loggerFactory, new ConnectionFactory(), new TimeProvider(), metricsCollector))
-            .ToArray<IConnectionPool>();
     }
     
+    /// <param name="jobSerializer">Serializer for <see cref="Produce{T}(string,T,System.Threading.CancellationToken)"/>; System.Text.Json when null</param>
     public Producer(ProducerOptions options, IGearQueueJobSerializer? jobSerializer, ILoggerFactory loggerFactory, IMetricsCollector? metricsCollector = null)
+        : this(options, jobSerializer,
+            new ConnectionPoolFactory(loggerFactory, new ConnectionFactory(), new TimeProvider(), metricsCollector),
+            loggerFactory, metricsCollector)
     {
-        _logger = loggerFactory.CreateLogger<Producer>();
-        _options = options;
-        _jobSerializer = jobSerializer ?? _jobSerializer;
-        _metricsCollector = metricsCollector;
-        _connectionPools = options.ConnectionPools
-            .Select(x => new ConnectionPool(x, loggerFactory, new ConnectionFactory(), new TimeProvider(), metricsCollector))
-            .ToArray<IConnectionPool>();
     }
     
     internal Producer(ProducerOptions options, IConnectionPoolFactory connectionPoolFactory, ILoggerFactory loggerFactory, IMetricsCollector? metricsCollector = null)
+        : this(options, null, connectionPoolFactory, loggerFactory, metricsCollector)
     {
-        _logger = loggerFactory.CreateLogger<Producer>();
-        _options = options;
-        _metricsCollector = metricsCollector;
-        _connectionPools = options.ConnectionPools
-            .Select(connectionPoolFactory.Create)
-            .ToArray();
     }
 
-    internal Producer(ProducerOptions options, IGearQueueJobSerializer jobSerializer, IConnectionPoolFactory connectionPoolFactory, ILoggerFactory loggerFactory, IMetricsCollector? metricsCollector  = null)
+    internal Producer(ProducerOptions options, IGearQueueJobSerializer? jobSerializer, IConnectionPoolFactory connectionPoolFactory, ILoggerFactory loggerFactory, IMetricsCollector? metricsCollector = null)
     {
         _logger = loggerFactory.CreateLogger<Producer>();
         _options = options;
@@ -144,12 +132,12 @@ public class Producer : IDisposable, INamedProducer
 
     public async Task<bool> Produce<T>(string functionName, T job, CancellationToken cancellationToken = default)
     {
-        return await Produce(functionName, _jobSerializer.Serialize(job), cancellationToken);
+        return await Produce(functionName, _jobSerializer.Serialize(job), cancellationToken).ConfigureAwait(false);
     }
     
     public async Task<bool> Produce<T>(string functionName, T job, JobOptions options, CancellationToken cancellationToken = default)
     {
-        return await Produce(functionName, _jobSerializer.Serialize(job), options, cancellationToken);
+        return await Produce(functionName, _jobSerializer.Serialize(job), options, cancellationToken).ConfigureAwait(false);
     }
     
     private async Task<bool> MultiServerProduce(string functionName, byte[] data, JobOptions options, CancellationToken cancellationToken = default)
@@ -312,7 +300,7 @@ public class Producer : IDisposable, INamedProducer
 
     public void Dispose()
     {
-        lock (this)
+        lock (_disposeLock)
         {
             if (_disposed)
             {

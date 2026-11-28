@@ -18,12 +18,12 @@ public class JobContext
     public CancellationToken CancellationToken { get; init; }
 
     public ReadOnlySpan<byte> Data => _jobAssign == null 
-        ? throw new Exception("Job context has not been assigned, is this a batch context?") 
+        ? throw new InvalidOperationException("This is a batch context: use Batches to access the data of each job") 
         : _jobAssign.Data;
 
-    public virtual JobContext[] Batches => _batchContexts ?? throw new Exception("This is not a batch context");
+    public virtual JobContext[] Batches => _batchContexts ?? throw new InvalidOperationException("This is not a batch context");
     
-    public string FunctionName => _jobAssign?.FunctionName ?? _batchContexts?.First().FunctionName ?? throw new Exception("Job context has not been assigned");
+    public string FunctionName => _jobAssign?.FunctionName ?? _batchContexts?.First().FunctionName ?? throw new InvalidOperationException("Job context has not been assigned");
     
     public Type? HandlerType { get; internal set; }
     
@@ -42,7 +42,7 @@ public class JobContext
     private static readonly IGearQueueJobSerializer DefaultSerializer = new GearQueueJsonJobSerializer();
 
     internal JobContext(JobAssign jobAssign, IGearQueueJobSerializer? serializer, int? connectionId, CancellationToken cancellationToken)
-    {;
+    {
         _serializer = serializer;
         ConnectionId = connectionId;
         CancellationToken = cancellationToken;

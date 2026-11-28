@@ -21,6 +21,7 @@ public abstract class AbstractBatchHandler<T> : IHandler where T : class
     
     public Task<JobResult> Handle(JobContext context)
     {
-        return Handle(context.Batches.Select(b => b.ToJob<T>()), context);
+        // Materialized so each job is deserialized once, however many times the handler enumerates the batch
+        return Handle(context.Batches.Select(b => b.ToJob<T>()).ToList(), context);
     }
 }

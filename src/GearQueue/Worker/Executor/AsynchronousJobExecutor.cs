@@ -18,11 +18,11 @@ internal class AsynchronousJobExecutor(
     internal override async Task<JobResult?> Execute(JobContext context, CancellationToken cancellationToken)
     {
         var stopwatch = Stopwatch.StartNew();
-        await _handlerSemaphore.WaitAsync(cancellationToken);
+        await _handlerSemaphore.WaitAsync(cancellationToken).ConfigureAwait(false);
         metricsCollector?.HandlerWaitTime(stopwatch.Elapsed);
         
         var executionId = Guid.NewGuid();
-        var taskCompletionSource = new TaskCompletionSource<bool>();
+        var taskCompletionSource = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
         ActiveJobs.TryAdd(executionId, taskCompletionSource);
         
         _ = ExecuteAsync(context, executionId, taskCompletionSource);
@@ -40,7 +40,7 @@ internal class AsynchronousJobExecutor(
 
             try
             {
-                await CallPipeline(workerPipeline, context, metricsCollector);
+                await CallPipeline(workerPipeline, context, metricsCollector).ConfigureAwait(false);
                 result = context.Result ?? JobResult.PermanentFailure;
             }
             catch
@@ -51,7 +51,7 @@ internal class AsynchronousJobExecutor(
 
             // Reported exactly once, outside the try above: a failure while reporting must not turn into a
             // second, contradicting result
-            await NotifyCallback(context, result);
+            await NotifyCallback(context, result).ConfigureAwait(false);
         }
         finally
         {

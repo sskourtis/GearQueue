@@ -59,7 +59,7 @@ internal class JobManager(
         
         if (_batchJobManagers.Length > 0)
         {
-            (var currentJobHandledInBatch, nextTimeout) = await ArrangeBatchManagers(connectionId, job, cancellationToken);
+            (var currentJobHandledInBatch, nextTimeout) = await ArrangeBatchManagers(connectionId, job, cancellationToken).ConfigureAwait(false);
 
             if (currentJobHandledInBatch)
             {
@@ -84,7 +84,7 @@ internal class JobManager(
             HandlerType = handlerOptions.Type
         };
         
-        var result = await executor.Execute(jobContext, cancellationToken);
+        var result = await executor.Execute(jobContext, cancellationToken).ConfigureAwait(false);
         
         return result ?? nextTimeout ?? new ExecutionResult();
     }
@@ -96,7 +96,7 @@ internal class JobManager(
             
         foreach (var batchJobManager in _batchJobManagers)
         {
-            var (batchNextTimeout, readToRunBatchJobs) = batchJobManager.TryGetJobs(connectionId, job, cancellationToken);
+            var (batchNextTimeout, readyToRunBatchJobs) = batchJobManager.TryGetJobs(connectionId, job, cancellationToken);
 
             if (batchNextTimeout.HasValue)
             {
@@ -105,15 +105,15 @@ internal class JobManager(
 
             currentJobIsHandled = currentJobIsHandled || batchJobManager.FunctionName == job?.FunctionName;
 
-            if (readToRunBatchJobs is null)
+            if (readyToRunBatchJobs is null)
             {
                 continue;
             }                
                 
-            foreach (var context in readToRunBatchJobs)
+            foreach (var context in readyToRunBatchJobs)
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                await executor.Execute(context, cancellationToken);
+                await executor.Execute(context, cancellationToken).ConfigureAwait(false);
             }
         }
 

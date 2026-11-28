@@ -6,8 +6,6 @@ namespace GearQueue.Protocol.Request;
 
 internal static class RequestFactory
 {
-    private const int HeaderSize = 12;
-
     internal static RequestPacket Echo(byte[] data)
     {
         var request = Create(PacketType.EchoReq, data.Length);
@@ -76,7 +74,7 @@ internal static class RequestFactory
     {
         var jobHandleCount = Encoding.UTF8.GetByteCount(jobHandle);
         
-        var request = Create(PacketType.WorkComplete, jobHandleCount + 1 + (data?.Length ?? 0));;
+        var request = Create(PacketType.WorkComplete, jobHandleCount + 1 + (data?.Length ?? 0));
 
         var offset = 0;
         
@@ -96,7 +94,7 @@ internal static class RequestFactory
     {
         var jobHandleCount = Encoding.UTF8.GetByteCount(jobHandle);
         
-        var request = Create(PacketType.WorkFail, jobHandleCount);;
+        var request = Create(PacketType.WorkFail, jobHandleCount);
         
         return request.WriteString(jobHandle);
     }

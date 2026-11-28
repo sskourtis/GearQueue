@@ -15,6 +15,8 @@
         <RootNamespace>GearQueue.IntegrationTests</RootNamespace>
         <TargetFramework>net10.0</TargetFramework>
         <IsPackable>false</IsPackable>
+        <!-- The tests bound every wait with explicit timeouts; forwarding the xunit token everywhere adds noise -->
+        <NoWarn>$(NoWarn);xUnit1051</NoWarn>
     </PropertyGroup>
 
     <ItemGroup>

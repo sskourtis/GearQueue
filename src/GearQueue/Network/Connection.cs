@@ -11,7 +11,7 @@ using Microsoft.Extensions.Logging;
 
 namespace GearQueue.Network;
 
-internal interface IConnection
+internal interface IConnection : IDisposable
 {
     int Id { get; }
 
@@ -47,11 +47,9 @@ internal interface IConnection
     /// Marks the connection as broken, e.g. when an expected response never arrived and may still be in flight.
     /// </summary>
     void Invalidate();
-
-    void Dispose();
 }
 
-internal class Connection : IDisposable, IConnection
+internal class Connection : IConnection
 {
     private const int HeaderSize = 12;
 
@@ -65,8 +63,9 @@ internal class Connection : IDisposable, IConnection
     public int Id { get; }
 
     private Socket? _socket;
-    private bool _disposed;
+    private volatile bool _disposed;
     private volatile bool _broken;
+    private readonly object _disposeLock = new();
 
     // Packets must be written one at a time: a worker connection sends job results from handler tasks while its
     // loop sends GRAB_JOB / PRE_SLEEP, and partial writes of two packets must never interleave on the stream.
@@ -114,13 +113,13 @@ internal class Connection : IDisposable, IConnection
     public async Task Connect(CancellationToken cancellationToken = default)
     {
         using var timeoutCts = new CancellationTokenSource(_options.ConnectionTimeout);
-        using var linkedCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, timeoutCts.Token);
+        using var linkedCts = LinkWithCaller(cancellationToken, timeoutCts);
 
         await _sendLock.WaitAsync(cancellationToken).ConfigureAwait(false);
 
         try
         {
-            await ConnectWithTimeout(linkedCts.Token).ConfigureAwait(false);
+            await ConnectWithTimeout((linkedCts ?? timeoutCts).Token).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
         {
@@ -180,6 +179,15 @@ internal class Connection : IDisposable, IConnection
         _logger.LogConnectionEstablished(_options.Hostname, _options.Port, Id);
     }
 
+    /// <summary>
+    /// Links the operation timeout with the caller's token. Returns null (no extra allocation) when the caller's
+    /// token can never be cancelled, which is the common case.
+    /// </summary>
+    private static CancellationTokenSource? LinkWithCaller(CancellationToken cancellationToken, CancellationTokenSource timeoutCts) =>
+        cancellationToken.CanBeCanceled
+            ? CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, timeoutCts.Token)
+            : null;
+
     internal static void ConfigureSocket(Socket socket, HostOptions options)
     {
         socket.NoDelay = true;
@@ -219,11 +227,11 @@ internal class Connection : IDisposable, IConnection
         var socket = GetSocket();
 
         using var timeoutCts = new CancellationTokenSource(_options.SendTimeout);
-        using var linkedCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, timeoutCts.Token);
+        using var linkedCts = LinkWithCaller(cancellationToken, timeoutCts);
 
         try
         {
-            await SendAll(socket, packet.FullData, linkedCts.Token).ConfigureAwait(false);
+            await SendAll(socket, packet.FullData, (linkedCts ?? timeoutCts).Token).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
         {
@@ -267,13 +275,13 @@ internal class Connection : IDisposable, IConnection
         var socket = GetSocket();
 
         using var timeoutCts = new CancellationTokenSource(_options.ReceiveTimeout);
-        using var linkedCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, timeoutCts.Token);
+        using var linkedCts = LinkWithCaller(cancellationToken, timeoutCts);
 
         var progress = new ReceiveProgress();
 
         try
         {
-            return await ReceivePacket(socket, progress, skipBody, linkedCts.Token).ConfigureAwait(false);
+            return await ReceivePacket(socket, progress, skipBody, (linkedCts ?? timeoutCts).Token).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (!progress.Started)
         {
@@ -417,7 +425,7 @@ internal class Connection : IDisposable, IConnection
         if (_disposed)
             return;
 
-        lock (this)
+        lock (_disposeLock)
         {
             if (_disposed)
                 return;

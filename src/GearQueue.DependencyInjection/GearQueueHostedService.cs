@@ -7,6 +7,6 @@ public class GearQueueHostedService(IEnumerable<IWorker> workers) : BackgroundSe
 {
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        await Task.WhenAll(workers.Select(c => c.Start(stoppingToken)));
+        await Task.WhenAll(workers.Select(c => c.Start(stoppingToken))).ConfigureAwait(false);
     }
 }

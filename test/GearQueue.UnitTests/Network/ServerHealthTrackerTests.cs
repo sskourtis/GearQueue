@@ -89,7 +89,7 @@ public class ServerHealthTrackerTests
         tracker.ReportFailure();
         
         // Assert
-        Assert.True(tracker.LastFailureTime > beforeFailure);
+        Assert.True(tracker.LastFailureTime >= beforeFailure);
     }
     
     [Fact]

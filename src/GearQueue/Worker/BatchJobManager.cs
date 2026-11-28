@@ -124,10 +124,9 @@ internal class BatchJobManager(string functionName, HandlerOptions options, IMet
             
         batch.Created = _timeProvider.GetUtcNow();
 
-        if (options.Batch!.ByKey)
-        {
-            batch.Key = job.BatchKey;   
-        }
+        // Always assigned: batch objects are pooled and shared by every batch handler, so a key left over from a
+        // keyed batch must not leak into a batch that isn't grouped by key
+        batch.Key = options.Batch!.ByKey ? job.BatchKey : null;
 
         return batch;
     }

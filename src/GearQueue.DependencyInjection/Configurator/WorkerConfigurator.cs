@@ -1,4 +1,5 @@
 using GearQueue.Options;
+using GearQueue.Options.Validation;
 using GearQueue.Serialization;
 using GearQueue.Worker;
 using Microsoft.Extensions.DependencyInjection;
@@ -39,6 +40,8 @@ public class WorkerConfigurator
     public WorkerConfigurator SetBatchHandler<T>(string functionName, IGearQueueJobSerializer jobSerializer, BatchOptions batchOptions, ServiceLifetime lifetime = ServiceLifetime.Transient) 
         where T : IHandler
     {
+        ValidateBatchOptions(functionName, batchOptions);
+
         _workerRegistration.HandlerMapping[functionName] = (new HandlerOptions
         {
             Type = typeof(T),
@@ -51,6 +54,8 @@ public class WorkerConfigurator
     public WorkerConfigurator SetBatchHandler<T>(string functionName, BatchOptions batchOptions, ServiceLifetime lifetime = ServiceLifetime.Transient) 
         where T : IHandler
     {
+        ValidateBatchOptions(functionName, batchOptions);
+
         _workerRegistration.HandlerMapping[functionName] = (new HandlerOptions
         {
             Type = typeof(T),
@@ -62,5 +67,19 @@ public class WorkerConfigurator
     public void SetPipeline(Action<WorkerPipelineBuilder> builder)
     {
         builder(_workerRegistration.PipelineBuilder);
+    }
+
+    private static void ValidateBatchOptions(string functionName, BatchOptions batchOptions)
+    {
+        ArgumentNullException.ThrowIfNull(batchOptions);
+
+        var validation = new BatchOptionsValidator().Validate(batchOptions);
+
+        if (!validation.IsValid)
+        {
+            throw new ArgumentException(
+                $"Invalid batch options for function {functionName}: {string.Join(", ", validation.Errors)}",
+                nameof(batchOptions));
+        }
     }
 }

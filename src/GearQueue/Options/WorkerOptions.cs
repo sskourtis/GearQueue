@@ -28,7 +28,16 @@ public sealed class WorkerOptions
     public ConcurrencyStrategy ConcurrencyStrategy { get; set; } = ConcurrencyStrategy.AcrossServers;
 
     /// <summary>
-    /// This is a flag for the dependency injection extension library to create a scope when calling the handler
+    /// Used by the dependency injection extension library: when true, every job (or batch) is handled inside its own
+    /// dependency injection scope, so the handler and its scoped dependencies (e.g. a DbContext) are created for
+    /// the job and disposed when it completes.
+    /// <para>
+    /// When false, handlers are resolved from the root service provider: scoped dependencies then behave like
+    /// singletons shared by all jobs, and transient handlers or dependencies implementing IDisposable are only
+    /// disposed when the application stops (they accumulate in memory). Only disable it for handlers whose whole
+    /// dependency graph is singleton.
+    /// </para>
+    /// (Default: true)
     /// </summary>
-    public bool CreateScope { get; set; } = false;
+    public bool CreateScope { get; set; } = true;
 }

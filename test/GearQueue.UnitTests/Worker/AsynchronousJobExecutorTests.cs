@@ -254,4 +254,61 @@ public class AsynchronousJobExecutorTests
             }
         } while (Interlocked.CompareExchange(ref target, value, current) != current);
     }
+
+    [Fact]
+    public async Task Execute_ReportsTheResultOnlyOnce_WhenReportingFails()
+    {
+        // Arrange
+        var context = CreateJobContext(_connectionId);
+        _pipeline.InvokeAsync(context).Returns(_ =>
+        {
+            context.SetResult(JobResult.Success);
+            return Task.CompletedTask;
+        });
+
+        var reported = new List<(string Handle, JobResult Result)>();
+        _sut.RegisterAsyncResultCallback(_connectionId, (handle, result) =>
+        {
+            reported.Add((handle, result));
+            throw new InvalidOperationException("connection gone");
+        });
+
+        // Act
+        await _sut.Execute(context, CancellationToken.None);
+        await _sut.WaitAllExecutions();
+
+        // Assert: no second, contradicting PermanentFailure after the failed Success report
+        Assert.Equal([(context.JobHandle, JobResult.Success)], reported);
+    }
+
+    [Fact]
+    public async Task Execute_ReportsEveryJobOfABatchOnce_WhenReportingOneOfThemFails()
+    {
+        // Arrange
+        var context = CreateBatchJobContext(5, _connectionId);
+        _pipeline.InvokeAsync(context).Returns(_ =>
+        {
+            context.SetResult(JobResult.Success);
+            return Task.CompletedTask;
+        });
+
+        var failingHandle = context.Batches[0].JobHandle;
+        var reported = new List<(string Handle, JobResult Result)>();
+        _sut.RegisterAsyncResultCallback(_connectionId, (handle, result) =>
+        {
+            reported.Add((handle, result));
+            return handle == failingHandle
+                ? throw new InvalidOperationException("connection gone")
+                : Task.CompletedTask;
+        });
+
+        // Act
+        await _sut.Execute(context, CancellationToken.None);
+        await _sut.WaitAllExecutions();
+
+        // Assert
+        Assert.Equal(
+            context.Batches.Select(b => (b.JobHandle, JobResult.Success)).Order(),
+            reported.Order());
+    }
 }

@@ -52,24 +52,40 @@ internal abstract class AbstractJobExecutor(ILoggerFactory? loggerFactory) : IJo
         }
     }
 
+    /// <summary>
+    /// Reports <paramref name="result"/> once for the job, or for every job of a batch. Never throws: a failure to
+    /// report one job is logged and does not prevent reporting the others. A job whose result could not be
+    /// reported stays assigned and is requeued by the server once the connection closes.
+    /// </summary>
     protected async Task NotifyCallback(JobContext context, JobResult result)
     {
         if (context.IsBatch)
         {
             foreach (var batch in context.Batches)
             {
-                if (JobResultCallback.TryGetValue(batch.ConnectionId!.Value, out var batchCallback))
-                {
-                    await batchCallback.Invoke(batch.JobHandle, result).ConfigureAwait(false);
-                }
+                await NotifySingle(batch, result).ConfigureAwait(false);
             }
 
             return;
         }
-        
-        if (JobResultCallback.TryGetValue(context.ConnectionId!.Value, out var callback))
+
+        await NotifySingle(context, result).ConfigureAwait(false);
+    }
+
+    private async Task NotifySingle(JobContext context, JobResult result)
+    {
+        if (!JobResultCallback.TryGetValue(context.ConnectionId!.Value, out var callback))
+        {
+            return;
+        }
+
+        try
         {
             await callback.Invoke(context.JobHandle, result).ConfigureAwait(false);
+        }
+        catch (Exception e)
+        {
+            Logger?.LogResultReportingFailure(context.JobHandle, e);
         }
     }
 }

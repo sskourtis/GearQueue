@@ -9,38 +9,27 @@ internal class SynchronousJobExecutor(IWorkerPipeline workerPipeline, ILoggerFac
 {
     internal override async Task<JobResult?> Execute(JobContext context, CancellationToken cancellationToken)
     {
+        JobResult result;
+
         try
         {
             await CallPipeline(workerPipeline, context, metricsCollector);
-
-            var result = context.Result ?? JobResult.PermanentFailure;
-
-            if (!context.IsBatch)
-            {
-                return result;
-            }
-
-            foreach (var batchedJobContext in context.Batches)
-            {
-                await NotifyCallback(batchedJobContext, result);
-            }
-
-            return null;
+            result = context.Result ?? JobResult.PermanentFailure;
         }
         catch
         {
-            if (!context.IsBatch)
-            {
-                return JobResult.PermanentFailure;
-            }
-            
-            foreach (var batchedJobContext in context.Batches)
-            {
-                await NotifyCallback(batchedJobContext, JobResult.PermanentFailure);
-            }
-
-            return null;
-
+            // Already logged by CallPipeline
+            result = JobResult.PermanentFailure;
         }
+
+        if (!context.IsBatch)
+        {
+            return result;
+        }
+
+        // Each job of the batch is reported exactly once
+        await NotifyCallback(context, result);
+
+        return null;
     }
 }

@@ -67,6 +67,11 @@ internal class Connection : IDisposable, IConnection
     private bool _disposed;
     private volatile bool _broken;
 
+    // Packets must be written one at a time: a worker connection sends job results from handler tasks while its
+    // loop sends GRAB_JOB / PRE_SLEEP, and partial writes of two packets must never interleave on the stream.
+    // Connect takes the same lock so a socket is never replaced underneath a send.
+    private readonly SemaphoreSlim _sendLock = new(1, 1);
+
     private readonly HostOptions _options;
 
     internal HostOptions Options => _options;
@@ -87,6 +92,8 @@ internal class Connection : IDisposable, IConnection
         using var timeoutCts = new CancellationTokenSource(_options.ConnectionTimeout);
         using var linkedCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, timeoutCts.Token);
 
+        await _sendLock.WaitAsync(cancellationToken).ConfigureAwait(false);
+
         try
         {
             await ConnectWithTimeout(linkedCts.Token).ConfigureAwait(false);
@@ -97,6 +104,10 @@ internal class Connection : IDisposable, IConnection
             // unreachable server (retry / fail over) instead of as a caller cancellation.
             _broken = true;
             throw new SocketException((int)SocketError.TimedOut);
+        }
+        finally
+        {
+            _sendLock.Release();
         }
     }
 
@@ -164,6 +175,22 @@ internal class Connection : IDisposable, IConnection
     }
 
     public async Task SendPacket(RequestPacket packet, CancellationToken cancellationToken = default)
+    {
+        ThrowIfDisposed();
+
+        await _sendLock.WaitAsync(cancellationToken).ConfigureAwait(false);
+
+        try
+        {
+            await SendPacketLocked(packet, cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            _sendLock.Release();
+        }
+    }
+
+    private async Task SendPacketLocked(RequestPacket packet, CancellationToken cancellationToken)
     {
         var socket = GetSocket();
 

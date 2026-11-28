@@ -11,6 +11,7 @@ namespace GearQueue.UnitTests.Worker;
 public class SynchronousJobExecutorTests
 {
     private readonly IWorkerPipeline _pipeline = Substitute.For<IWorkerPipeline>();
+    private readonly int _connectionId = Random.Shared.Next(1, 100);
     private readonly SynchronousJobExecutor _sut;
     
     public SynchronousJobExecutorTests()
@@ -145,5 +146,36 @@ public class SynchronousJobExecutorTests
             Assert.Equal(JobResult.PermanentFailure, receivedResult.Result);
             Assert.Contains(receivedResult.Handle, context.Batches.Select(b => b.JobHandle));
         }
+    }
+
+    [Fact]
+    public async Task Execute_ReportsEveryJobOfABatchOnce_WhenReportingOneOfThemFails()
+    {
+        // Arrange
+        var context = CreateBatchJobContext(5, _connectionId);
+        _pipeline.InvokeAsync(context).Returns(_ =>
+        {
+            context.SetResult(JobResult.Success);
+            return Task.CompletedTask;
+        });
+
+        var failingHandle = context.Batches[0].JobHandle;
+        var reported = new List<(string Handle, JobResult Result)>();
+        _sut.RegisterAsyncResultCallback(_connectionId, (handle, result) =>
+        {
+            reported.Add((handle, result));
+            return handle == failingHandle
+                ? throw new InvalidOperationException("connection gone")
+                : Task.CompletedTask;
+        });
+
+        // Act
+        var result = await _sut.Execute(context, CancellationToken.None);
+
+        // Assert: every job reported once with the real result, no PermanentFailure re-report
+        Assert.Null(result);
+        Assert.Equal(
+            context.Batches.Select(b => (b.JobHandle, JobResult.Success)).Order(),
+            reported.Order());
     }
 }

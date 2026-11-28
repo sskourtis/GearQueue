@@ -51,6 +51,10 @@ internal class JobManager(
         JobAssign? job,
         CancellationToken cancellationToken)
     {
+        // Shutting down: don't start anything new. Jobs that were grabbed but not started stay assigned to
+        // the connection and are handed back to the server (requeued) when the worker closes it.
+        cancellationToken.ThrowIfCancellationRequested();
+
         TimeSpan? nextTimeout = null;
         
         if (_batchJobManagers.Length > 0)
@@ -92,7 +96,7 @@ internal class JobManager(
             
         foreach (var batchJobManager in _batchJobManagers)
         {
-            var (batchNextTimeout, readToRunBatchJobs) = batchJobManager.TryGetJobs(connectionId, job);
+            var (batchNextTimeout, readToRunBatchJobs) = batchJobManager.TryGetJobs(connectionId, job, cancellationToken);
 
             if (batchNextTimeout.HasValue)
             {
@@ -108,6 +112,7 @@ internal class JobManager(
                 
             foreach (var context in readToRunBatchJobs)
             {
+                cancellationToken.ThrowIfCancellationRequested();
                 await executor.Execute(context, cancellationToken);
             }
         }

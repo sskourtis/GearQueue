@@ -121,17 +121,29 @@ public class Worker(
                         return connection;
                     });
             })
-            .SelectMany(x => x);
+            .SelectMany(x => x)
+            // Create every connection (and register its result callback) before any of them starts
+            .ToList();
 
-        var instanceTasks = instances.Select(i => i.Start(cancellationToken));
-
-        await Task.WhenAll(instanceTasks).ConfigureAwait(false);
-
-        if (jobExecutors.Count != 0)
+        try
         {
-            // Wait for all executions to complete
-            await Task.WhenAll(jobExecutors.Select(c => c.WaitAllExecutions()))
-                .ConfigureAwait(false);
+            await Task.WhenAll(instances.Select(i => i.Start(cancellationToken))).ConfigureAwait(false);
+        }
+        finally
+        {
+            // Let jobs that are still running finish and report their result on their (still open) connection
+            if (jobExecutors.Count != 0)
+            {
+                await Task.WhenAll(jobExecutors.Select(c => c.WaitAllExecutions()))
+                    .ConfigureAwait(false);
+            }
+
+            // Closing the connections hands every job that was grabbed but never started (all slots busy,
+            // waiting in an incomplete batch) back to the server, which requeues it for another worker.
+            foreach (var instance in instances)
+            {
+                instance.Dispose();
+            }
         }
     }
 }

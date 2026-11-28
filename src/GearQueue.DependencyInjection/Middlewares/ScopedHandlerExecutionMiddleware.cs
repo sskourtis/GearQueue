@@ -8,7 +8,9 @@ internal class ScopedHandlerExecutionMiddleware(IServiceScopeFactory serviceScop
 {
     public async Task InvokeAsync(JobContext context, WorkerDelegate? next = null)
     {
-        using var scope = serviceScopeFactory.CreateScope();
+        // Disposed asynchronously: services that only implement IAsyncDisposable throw on synchronous disposal,
+        // which would turn a successful job into a failure
+        await using var scope = serviceScopeFactory.CreateAsyncScope();
 
         if (scope.ServiceProvider.GetRequiredService(context.HandlerType!) is not IHandler handler)
         {

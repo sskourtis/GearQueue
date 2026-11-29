@@ -87,3 +87,21 @@ await producer.Produce(new JobContract
     TestField = "dummy data"
 });
 ```
+
+## Development
+
+```bash
+# Unit tests
+dotnet test test/GearQueue.UnitTests
+
+# Integration tests (require a running Docker daemon)
+dotnet test test/GearQueue.IntegrationTests
+```
+
+The integration tests build a gearmand image from `docker/gearman.Dockerfile` with
+[Testcontainers](https://dotnet.testcontainers.org/) and also use an in-process scripted fake server
+(`FakeGearmanServer`) for deterministic fault injection (timeouts, partial packets, unexpected packets, resets).
+
+If Testcontainers fails to pull images with `unauthorized: incorrect username or password`, your
+`~/.docker/config.json` holds stale Docker Hub credentials. Run `docker login` again, or pull the images
+named in the error once with `docker pull` (Testcontainers reuses locally cached images).

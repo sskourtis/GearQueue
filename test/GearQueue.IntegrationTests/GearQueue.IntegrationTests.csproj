@@ -1,0 +1,41 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+    <!--
+    Integration tests run against a real gearmand (built from docker/gearman.Dockerfile through
+    Testcontainers) and against an in-process scripted fake server for fault injection.
+    They require a running Docker daemon.
+
+    They target a single framework on purpose: the behaviour under test is the same on every
+    runtime, and each extra target would start its own set of containers.
+    -->
+    <PropertyGroup>
+        <ImplicitUsings>enable</ImplicitUsings>
+        <Nullable>enable</Nullable>
+        <OutputType>Exe</OutputType>
+        <RootNamespace>GearQueue.IntegrationTests</RootNamespace>
+        <TargetFramework>net10.0</TargetFramework>
+        <IsPackable>false</IsPackable>
+    </PropertyGroup>
+
+    <ItemGroup>
+        <Content Include="xunit.runner.json" CopyToOutputDirectory="PreserveNewest"/>
+    </ItemGroup>
+
+    <ItemGroup>
+        <Using Include="Xunit"/>
+    </ItemGroup>
+
+    <ItemGroup>
+        <PackageReference Include="Microsoft.Extensions.Hosting" Version="10.0.0" />
+        <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.13.0"/>
+        <PackageReference Include="Testcontainers" Version="4.16.0" />
+        <PackageReference Include="xunit.v3" Version="3.0.0"/>
+        <PackageReference Include="xunit.runner.visualstudio" Version="3.1.2"/>
+    </ItemGroup>
+
+    <ItemGroup>
+      <ProjectReference Include="..\..\src\GearQueue\GearQueue.csproj" />
+      <ProjectReference Include="..\..\src\GearQueue.DependencyInjection\GearQueue.DependencyInjection.csproj" />
+    </ItemGroup>
+
+</Project>

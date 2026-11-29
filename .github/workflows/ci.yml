@@ -1,12 +1,12 @@
 name: CI
 
-# Builds and tests on every push to master and every pull request, across
-# all supported target frameworks. No publishing happens here.
+# Builds and tests on every push to master and every pull request (whatever
+# its base branch, so stacked pull requests are checked too), across all
+# supported target frameworks. No publishing happens here.
 on:
   push:
     branches: [master]
   pull_request:
-    branches: [master]
 
 # Cancel superseded runs for the same branch/PR to save CI minutes.
 concurrency:
@@ -34,8 +34,13 @@ jobs:
       - name: Build
         run: dotnet build GearQueue.sln -c Release --no-restore
 
-      - name: Test
-        run: dotnet test GearQueue.sln -c Release --no-build
+      - name: Unit tests
+        run: dotnet test test/GearQueue.UnitTests -c Release --no-build
+
+      - name: Integration tests
+        # Runs against a real gearmand built from docker/gearman.Dockerfile (Testcontainers)
+        # and an in-process fake server. Requires Docker, which ubuntu-latest provides.
+        run: dotnet test test/GearQueue.IntegrationTests -c Release --no-build
 
       - name: Verify package consumption
         # Packs every package and restores them from a consumer pinned to the

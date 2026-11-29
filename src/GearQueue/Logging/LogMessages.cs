@@ -118,5 +118,44 @@ internal static partial class LogMessages
         this ILogger logger,
         string host,
         int port
-    ); 
+    );
+
+    [LoggerMessage(
+        Message = "Resetting worker connection to gearman server {Host} and {Port}: {Reason}",
+        Level = LogLevel.Warning)]
+    internal static partial void LogWorkerConnectionReset(
+        this ILogger logger,
+        string host,
+        int port,
+        string reason);
+
+    [LoggerMessage(
+        Message = "Unexpected error in worker connection to gearman server {Host} and {Port}, reconnecting in {RetryDelay}",
+        Level = LogLevel.Error)]
+    internal static partial void LogWorkerConnectionError(
+        this ILogger logger,
+        string host,
+        int port,
+        TimeSpan retryDelay,
+        Exception exception);
+
+    [LoggerMessage(
+        Message = "Could not connect to gearman server {Host} and {Port}. Retry in {RetryDelay}",
+        Level = LogLevel.Error)]
+    internal static partial void LogWorkerConnectFailure(
+        this ILogger logger,
+        string host,
+        int port,
+        TimeSpan retryDelay,
+        Exception exception);
+
+    [LoggerMessage(
+        Message = "Gearman server {Host} and {Port} returned error {ErrorCode}: {ErrorText}",
+        Level = LogLevel.Warning)]
+    internal static partial void LogServerError(
+        this ILogger logger,
+        string host,
+        int port,
+        string errorCode,
+        string errorText);
 }

@@ -31,6 +31,11 @@ public class HostOptionsValidator
             errors.Add("send timeout must be greater than zero");
         }
 
+        if (options.TcpKeepAliveTime < TimeSpan.Zero)
+        {
+            errors.Add("tcp keep-alive time must be zero (disabled) or greater");
+        }
+
         return new ValidationResult(errors);
     }
 }

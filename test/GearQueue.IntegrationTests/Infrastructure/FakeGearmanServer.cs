@@ -18,6 +18,8 @@ public sealed class FakeGearmanServer : IAsyncDisposable
     private readonly ConcurrentBag<Task> _connectionTasks = [];
     private readonly ConcurrentBag<FakeConnection> _connections = [];
     private readonly Task _acceptLoop;
+    private readonly TaskCompletionSource _acceptGate = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private readonly List<Socket> _queueFillers = [];
     private int _acceptedConnections;
 
     public string Host => "127.0.0.1";
@@ -34,16 +36,64 @@ public sealed class FakeGearmanServer : IAsyncDisposable
     /// </summary>
     public ConcurrentQueue<Exception> ScriptErrors { get; } = new();
 
-    public FakeGearmanServer(Func<FakeConnection, CancellationToken, Task> script)
+    /// <param name="script">Runs for every accepted connection.</param>
+    /// <param name="unresponsive">When true, the server does not accept connections and fills its accept queue,
+    /// so new connection attempts hang until they time out (like a host that drops packets).
+    /// Call <see cref="StartResponding"/> to make it reachable again.</param>
+    public FakeGearmanServer(Func<FakeConnection, CancellationToken, Task> script, bool unresponsive = false)
     {
         _script = script;
-        _listener.Start();
+        _listener.Start(backlog: 1);
         Port = ((IPEndPoint)_listener.LocalEndpoint).Port;
+
+        if (unresponsive)
+        {
+            FillAcceptQueue();
+        }
+        else
+        {
+            _acceptGate.SetResult();
+        }
+
         _acceptLoop = AcceptLoop();
+    }
+
+    /// <summary>
+    /// Starts accepting connections (see the unresponsive constructor argument).
+    /// </summary>
+    public void StartResponding() => _acceptGate.TrySetResult();
+
+    private void FillAcceptQueue()
+    {
+        // Once the kernel accept queue is full, Linux drops further SYNs and connection attempts hang.
+        for (var i = 0; i < 64; i++)
+        {
+            var filler = new Socket(AddressFamily.InterNetwork, SocketType.Stream, ProtocolType.Tcp);
+            var connect = filler.ConnectAsync(IPAddress.Loopback, Port);
+
+            if (!connect.Wait(TimeSpan.FromMilliseconds(200)))
+            {
+                filler.Dispose();
+                return;
+            }
+
+            _queueFillers.Add(filler);
+        }
+
+        throw new InvalidOperationException("Could not fill the accept queue");
     }
 
     private async Task AcceptLoop()
     {
+        try
+        {
+            await _acceptGate.Task.WaitAsync(_cts.Token);
+        }
+        catch (OperationCanceledException)
+        {
+            return;
+        }
+
         while (!_cts.IsCancellationRequested)
         {
             Socket socket;
@@ -93,6 +143,11 @@ public sealed class FakeGearmanServer : IAsyncDisposable
         foreach (var connection in _connections)
         {
             connection.Dispose();
+        }
+
+        foreach (var filler in _queueFillers)
+        {
+            filler.Dispose();
         }
 
         await _acceptLoop;
